@@ -1,7 +1,5 @@
 """Transform Kroki nodes into standard docutils image nodes."""
 
-from __future__ import annotations
-
 from os.path import relpath
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
