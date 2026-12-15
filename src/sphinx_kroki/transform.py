@@ -2,17 +2,15 @@
 
 from os.path import relpath
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import cast
 
 from docutils.nodes import figure, image
 from sphinx.locale import __
 from sphinx.transforms import SphinxTransform
+lazy from sphinx.builders import Builder
 
 from .kroki import KrokiError, KrokiNode, render_kroki
 from .util import logger
-
-if TYPE_CHECKING:
-    from sphinx.builders import Builder
 
 
 class KrokiToImageTransform(SphinxTransform):

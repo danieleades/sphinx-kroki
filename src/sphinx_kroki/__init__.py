@@ -1,13 +1,12 @@
 """sphinx-kroki — embed diagrams via Kroki in Sphinx docs."""
 
 from importlib.metadata import version
-from typing import TYPE_CHECKING, Any
+from typing import Any
+
+lazy from sphinx.application import Sphinx
 
 from .kroki import Kroki
 from .transform import KrokiToImageTransform
-
-if TYPE_CHECKING:
-    from sphinx.application import Sphinx
 
 __version__ = version("sphinx-kroki")
 
