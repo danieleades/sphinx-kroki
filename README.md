@@ -17,7 +17,7 @@ and enable in project configuration (`conf.py`):
 
 ```python
 extensions = [
-    'sphinx_kroki',
+    "sphinx_kroki",
 ]
 ```
 
