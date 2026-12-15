@@ -1,7 +1,5 @@
 """Kroki directive and rendering helpers."""
 
-from __future__ import annotations
-
 import json
 from hashlib import sha1
 from pathlib import Path
@@ -350,7 +348,7 @@ def _write_rendered_diagram(outfn: Path, response: requests.Response) -> None:
                 temp_file.write(chunk)
 
         temp_path.replace(outfn)
-    except (OSError, requests.exceptions.RequestException):
+    except OSError, requests.exceptions.RequestException:
         if temp_path is not None:
             temp_path.unlink(missing_ok=True)
         raise
