@@ -2,19 +2,15 @@ import base64
 import os
 import shutil
 from pathlib import Path
-from typing import TYPE_CHECKING
+lazy from collections.abc import Iterator, Mapping
 
 import docutils
 import pytest
 import sphinx
+lazy from _pytest.config import Config
+lazy from _pytest.main import Session
 
 from sphinx_kroki import kroki as kroki_module
-
-if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
-
-    from _pytest.config import Config
-    from _pytest.main import Session
 
 pytest_plugins = "sphinx.testing.fixtures"
 

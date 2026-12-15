@@ -4,10 +4,8 @@ import json
 from hashlib import sha1
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import TYPE_CHECKING, ClassVar, cast, override
+from typing import ClassVar, cast, override
 
-import requests
-import yaml
 from docutils import nodes
 from docutils.nodes import Element, General, Inline, Node
 from docutils.parsers.rst import directives
@@ -17,61 +15,65 @@ from sphinx.locale import __
 from sphinx.util.docutils import SphinxDirective
 from sphinx.util.i18n import search_image_for_language
 from sphinx.util.nodes import set_source_info
-
-if TYPE_CHECKING:
-    from sphinx.builders import Builder
+lazy import requests
+lazy import yaml
+lazy from sphinx.builders import Builder
 
 type KrokiPayload = dict[str, str | dict[str, object]]
 """The JSON request body sent to the Kroki server."""
 
 formats = ("png", "svg", "jpeg", "base64", "txt", "utxt")
 
-types = {
-    "actdiag": "actdiag",
-    "blockdiag": "blockdiag",
-    "bpmn": "bpmn",
-    "bytefield": "bytefield",
-    "c4plantuml": "c4plantuml",
-    "d2": "d2",
-    "dot": "graphviz",
-    "ditaa": "ditaa",
-    "er": "erd",
-    "erd": "erd",
-    "excalidraw": "excalidraw",
-    "graphviz": "graphviz",
-    "mermaid": "mermaid",
-    "nomnoml": "nomnoml",
-    "nwdiag": "nwdiag",
-    "packetdiag": "packetdiag",
-    "pikchr": "pikchr",
-    "plantuml": "plantuml",
-    "rackdiag": "rackdiag",
-    "structurizr": "structurizr",
-    "seqdiag": "seqdiag",
-    "svgbob": "svgbob",
-    "umlet": "umlet",
-    "vega": "vega",
-    "vegalite": "vegalite",
-    "wavedrom": "wavedrom",
-}
+types = frozendict(
+    {
+        "actdiag": "actdiag",
+        "blockdiag": "blockdiag",
+        "bpmn": "bpmn",
+        "bytefield": "bytefield",
+        "c4plantuml": "c4plantuml",
+        "d2": "d2",
+        "dot": "graphviz",
+        "ditaa": "ditaa",
+        "er": "erd",
+        "erd": "erd",
+        "excalidraw": "excalidraw",
+        "graphviz": "graphviz",
+        "mermaid": "mermaid",
+        "nomnoml": "nomnoml",
+        "nwdiag": "nwdiag",
+        "packetdiag": "packetdiag",
+        "pikchr": "pikchr",
+        "plantuml": "plantuml",
+        "rackdiag": "rackdiag",
+        "structurizr": "structurizr",
+        "seqdiag": "seqdiag",
+        "svgbob": "svgbob",
+        "umlet": "umlet",
+        "vega": "vega",
+        "vegalite": "vegalite",
+        "wavedrom": "wavedrom",
+    }
+)
 
-extension_type_map = {
-    "bob": "svgbob",
-    "c4": "c4plantuml",
-    "c4puml": "c4plantuml",
-    "dot": "graphviz",
-    "dsl": "structurizr",
-    "er": "erd",
-    "gv": "graphviz",
-    "iuml": "plantuml",
-    "pu": "plantuml",
-    "puml": "plantuml",
-    "uxf": "umlet",
-    "vg": "vega",
-    "vgl": "vegalite",
-    "vl": "vegalite",
-    "wsd": "plantuml",
-}
+extension_type_map = frozendict(
+    {
+        "bob": "svgbob",
+        "c4": "c4plantuml",
+        "c4puml": "c4plantuml",
+        "dot": "graphviz",
+        "dsl": "structurizr",
+        "er": "erd",
+        "gv": "graphviz",
+        "iuml": "plantuml",
+        "pu": "plantuml",
+        "puml": "plantuml",
+        "uxf": "umlet",
+        "vg": "vega",
+        "vgl": "vegalite",
+        "vl": "vegalite",
+        "wsd": "plantuml",
+    }
+)
 
 
 def type_spec(argument: str) -> str:
