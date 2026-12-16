@@ -6,7 +6,7 @@ import json
 from hashlib import sha1
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import TYPE_CHECKING, ClassVar, cast
+from typing import TYPE_CHECKING, ClassVar, cast, override
 
 import requests
 import yaml
@@ -22,6 +22,9 @@ from sphinx.util.nodes import set_source_info
 
 if TYPE_CHECKING:
     from sphinx.builders import Builder
+
+type KrokiPayload = dict[str, str | dict[str, object]]
+"""The JSON request body sent to the Kroki server."""
 
 formats = ("png", "svg", "jpeg", "base64", "txt", "utxt")
 
@@ -111,6 +114,7 @@ class Kroki(SphinxDirective):
         "type": type_spec,
     }
 
+    @override
     def run(self) -> list[Node]:
         """Parse directive input into a placeholder Kroki node."""
         source = "\n".join(self.content)
@@ -289,9 +293,7 @@ def render_kroki(
         return outfn
 
 
-def _render_payload(
-    node: KrokiNode, output_format: str
-) -> dict[str, str | dict[str, object]]:
+def _render_payload(node: KrokiNode, output_format: str) -> KrokiPayload:
     diagram_options = cast("dict[str, object]", node.get("options", {}))
     return {
         "diagram_source": cast("str", node["source"]),
@@ -304,7 +306,7 @@ def _render_payload(
 def _render_output_path(
     builder: Builder,
     kroki_url: str,
-    payload: dict[str, str | dict[str, object]],
+    payload: KrokiPayload,
     output_format: str,
     prefix: str,
 ) -> Path:
