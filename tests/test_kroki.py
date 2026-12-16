@@ -2,20 +2,17 @@
 
 import re
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any, cast
+lazy from collections.abc import Iterator
+lazy from pathlib import Path
 
 import pytest
 import requests
 import sphinx
+lazy from sphinx.application import Sphinx
+lazy from sphinx.testing.util import SphinxTestApp
 
 from sphinx_kroki import kroki as kroki_module
-
-if TYPE_CHECKING:
-    from collections.abc import Iterator
-    from pathlib import Path
-
-    from sphinx.application import Sphinx
-    from sphinx.testing.util import SphinxTestApp
 
 
 def get_content(app: Sphinx) -> str:
