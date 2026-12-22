@@ -4,13 +4,12 @@ import re
 from collections.abc import Callable, Iterator
 from io import BytesIO
 from pathlib import Path
-from types import SimpleNamespace
-from typing import Any, cast
 
 import pytest
 import requests
 import sphinx
 from sphinx.application import Sphinx
+from sphinx.cmd.build import build_main
 from sphinx.testing.util import SphinxTestApp
 
 from sphinx_kroki import kroki as kroki_module
@@ -68,6 +67,33 @@ def test_rendered_diagrams_keep_their_source_location(app: SphinxTestApp) -> Non
     catalog = (app.outdir / "index.pot").read_text()
     # A captioned diagram, and one in a substitution
     assert re.search(r'index\.rst:4\n.*index\.rst:10\nmsgid "bar -> baz"', catalog)
+
+
+@pytest.mark.sphinx("gettext", testroot="kroki", srcdir="kroki-gettext")
+def test_output_without_images_stays_clean(app: SphinxTestApp) -> None:
+    app.builder.build_all()
+
+    assert list(app.outdir.glob("*.pot"))
+    assert not list(app.outdir.glob("kroki-*"))
+
+
+def test_parallel_read(tmp_path: Path) -> None:
+    source_dir = tmp_path / "source"
+    source_dir.mkdir()
+    (source_dir / "conf.py").write_text('extensions = ["sphinx_kroki"]\n')
+    # Sphinx only reads in parallel when there are more than five documents
+    names = ["index", *(f"page{number}" for number in range(9))]
+    for name in names:
+        (source_dir / f"{name}.rst").write_text(
+            f":orphan:\n\n{name}\n=========\n\n.. kroki:: plantuml\n\n   a -> {name}\n"
+        )
+
+    out_dir = tmp_path / "build"
+    assert build_main(["-W", "-j", "2", str(source_dir), str(out_dir)]) == 0
+
+    assert len(list((out_dir / "_images").glob("kroki-*.svg"))) == len(names)
+    for name in names:
+        assert "<img" in (out_dir / f"{name}.html").read_text()
 
 
 @pytest.mark.sphinx(
@@ -156,14 +182,7 @@ def test_render_kroki_cleans_up_partial_files(
             yield b"<svg"
             raise requests.exceptions.ConnectionError(message)
 
-    builder = cast(
-        "Any",
-        SimpleNamespace(
-            config=SimpleNamespace(kroki_url="https://kroki.io"),
-            outdir=tmp_path / "_build",
-            imagedir="_images",
-        ),
-    )
+    image_dir = tmp_path / "kroki"
     node = kroki_module.KrokiNode()
     node["source"] = "Alice -> Bob"
     node["type"] = "plantuml"
@@ -181,8 +200,7 @@ def test_render_kroki_cleans_up_partial_files(
     with pytest.raises(
         kroki_module.KrokiError, match="kroki did not produce a diagram"
     ):
-        kroki_module.render_kroki(builder, node, "svg")
+        kroki_module.render_kroki(node, "svg", "https://kroki.io", image_dir)
 
-    image_dir = builder.outdir / builder.imagedir
     assert image_dir.exists()
     assert list(image_dir.iterdir()) == []
