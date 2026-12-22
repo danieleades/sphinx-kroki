@@ -7,15 +7,14 @@ import re
 from dataclasses import dataclass, field
 from enum import StrEnum
 from hashlib import sha1
+from os.path import relpath
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from textwrap import shorten
 from typing import TYPE_CHECKING, ClassVar, TypeVar
 
 import requests
 import yaml
 from docutils import nodes
-from docutils.nodes import Element, General, Inline, Node
 from docutils.parsers.rst import directives
 from sphinx.errors import SphinxError
 from sphinx.ext.graphviz import align_spec
@@ -26,6 +25,8 @@ from sphinx.util.nodes import set_source_info
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from docutils.nodes import Element, Node
 
 T = TypeVar("T")
 
@@ -116,26 +117,6 @@ class Diagram:
         return f"kroki-{digest}.{self.format}"
 
 
-class KrokiNode(General, Inline, Element):
-    """Docutils placeholder for a diagram that is yet to be rendered."""
-
-    def __init__(
-        self,
-        rawsource: str = "",
-        *children: Node,
-        diagram: Diagram,
-        **attributes: object,
-    ) -> None:
-        """Store the diagram as an attribute, so that docutils copies it."""
-        super().__init__(rawsource, *children, diagram=diagram, **attributes)
-
-    @property
-    def diagram(self) -> Diagram:
-        """The diagram to render."""
-        diagram: Diagram = self["diagram"]
-        return diagram
-
-
 class Kroki(SphinxDirective):
     """Directive to insert arbitrary kroki markup.
 
@@ -159,7 +140,7 @@ class Kroki(SphinxDirective):
     }
 
     def run(self) -> list[Node]:
-        """Parse directive input into a placeholder Kroki node."""
+        """Render the diagram and return it as an image or figure."""
         content = "\n".join(self.content)
         first, second, *_ = [*self.arguments, None, None]
         if content or "filename" in self.options:
@@ -184,8 +165,16 @@ class Kroki(SphinxDirective):
             options=self._load_diagram_options(),
         )
 
-        classes = ["kroki", f"kroki-{diagram.type}"]
-        return self._wrap_node(self._create_node(diagram, classes), classes)
+        # Sphinx copies images from here into the output of any builder.
+        directory = Path(self.env.doctreedir, "kroki")
+        try:
+            path = render_kroki(diagram, self.config.kroki_url, directory)
+        except KrokiError as exc:
+            # Otherwise an incremental build would silently omit the diagram.
+            self.env.note_reread()
+            message = f"kroki {diagram.type} diagram ({diagram.format}): {exc}"
+            raise self.warning(message) from exc
+        return [self._create_node(diagram, path)]
 
     def _resolve_option(
         self, name: str, argument: str | None, convert: Callable[[str], T]
@@ -243,11 +232,8 @@ class Kroki(SphinxDirective):
             raise self.warning(__("Invalid kroki_output_format: %s") % exc) from exc
 
     def _load_diagram_options(self) -> dict[str, object]:
-        if "options" not in self.options:
-            return {}
-
         try:
-            loaded = yaml.safe_load(self.options["options"])
+            loaded = yaml.safe_load(self.options.get("options", ""))
         except yaml.YAMLError as exc:
             raise self.warning(
                 __("Kroki directive options are not valid YAML: %s") % exc
@@ -258,32 +244,26 @@ class Kroki(SphinxDirective):
             raise self.warning(__("Kroki directive options must be a YAML mapping"))
         return loaded
 
-    def _create_node(self, diagram: Diagram, classes: list[str]) -> KrokiNode:
-        node = KrokiNode(diagram=diagram)
-        set_source_info(self, node)
-        node["classes"] = classes + self.options.get("class", [])
+    def _create_node(self, diagram: Diagram, path: Path) -> Node:
+        document_dir = Path(self.env.doc2path(self.env.docname)).parent
+        classes = ["kroki", f"kroki-{diagram.type}"]
+        image = nodes.image(
+            uri=relpath(path, document_dir),
+            alt=diagram.source,
+            classes=classes + self.options.get("class", []),
+        )
+        set_source_info(self, image)
+        node: Element = image
+        if "caption" in self.options:
+            caption: str = self.options["caption"]
+            inodes, messages = self.parse_inline(caption)
+            caption_node = nodes.caption(caption, "", *inodes, *messages)
+            set_source_info(self, caption_node)
+            node = nodes.figure("", image, caption_node, classes=classes)
         if "align" in self.options:
             node["align"] = self.options["align"]
-
+        self.add_name(node)
         return node
-
-    def _wrap_node(self, node: KrokiNode, classes: list[str]) -> list[Node]:
-        if "caption" not in self.options:
-            self.add_name(node)
-            return [node]
-
-        caption: str = self.options["caption"]
-        figure = nodes.figure("", node)
-        if "align" in node:
-            figure["align"] = node.attributes.pop("align")
-        inodes, messages = self.parse_inline(caption)
-        caption_node = nodes.caption(caption, "", *inodes)
-        caption_node.extend(messages)
-        set_source_info(self, caption_node)
-        figure += caption_node
-        figure["classes"] = list(classes)
-        self.add_name(figure)
-        return [figure]
 
 
 def render_kroki(diagram: Diagram, kroki_url: str, directory: Path) -> Path:
@@ -294,49 +274,18 @@ def render_kroki(diagram: Diagram, kroki_url: str, directory: Path) -> Path:
         return outfn
 
     try:
-        outfn.parent.mkdir(parents=True, exist_ok=True)
-
-        response = requests.post(
-            kroki_url, json=diagram.payload(), stream=True, timeout=30
-        )
-        _raise_for_status(response)
-        _write_rendered_diagram(outfn, response)
+        response = requests.post(kroki_url, json=diagram.payload(), timeout=30)
+        if not response.ok:
+            reason = (
+                shorten(response.content.decode(errors="replace"), 1000)
+                or response.reason
+            )
+            message = f"HTTP {response.status_code}: {reason}"
+            raise KrokiError(__("kroki did not produce a diagram: %s") % message)
+        directory.mkdir(parents=True, exist_ok=True)
+        outfn.write_bytes(response.content)
     except requests.exceptions.RequestException as e:
         raise KrokiError(__("kroki did not produce a diagram: %s") % e) from e
     except OSError as e:
         raise KrokiError(__("Unable to write diagram to file %r") % outfn) from e
-    else:
-        return outfn
-
-
-def _raise_for_status(response: requests.Response) -> None:
-    """Raise a KrokiError carrying Kroki's own explanation of an HTTP error."""
-    try:
-        response.raise_for_status()
-    except requests.exceptions.HTTPError as e:
-        body = response.content.decode(errors="replace")
-        raise KrokiError(
-            __("kroki did not produce a diagram: HTTP %d: %s")
-            % (response.status_code, shorten(body, 1000) or response.reason)
-        ) from e
-
-
-def _write_rendered_diagram(outfn: Path, response: requests.Response) -> None:
-    temp_path: Path | None = None
-    try:
-        with NamedTemporaryFile(
-            mode="wb",
-            dir=outfn.parent,
-            prefix=f".{outfn.stem}-",
-            suffix=outfn.suffix,
-            delete=False,
-        ) as temp_file:
-            temp_path = Path(temp_file.name)
-            for chunk in response.iter_content(chunk_size=8192):
-                temp_file.write(chunk)
-
-        temp_path.replace(outfn)
-    except (OSError, requests.exceptions.RequestException):
-        if temp_path is not None:
-            temp_path.unlink(missing_ok=True)
-        raise
+    return outfn
