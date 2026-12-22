@@ -7,7 +7,7 @@ from hashlib import sha1
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from textwrap import shorten
-from typing import TYPE_CHECKING, ClassVar, cast
+from typing import ClassVar, cast
 
 import requests
 import yaml
@@ -20,9 +20,6 @@ from sphinx.locale import __
 from sphinx.util.docutils import SphinxDirective
 from sphinx.util.i18n import search_image_for_language
 from sphinx.util.nodes import set_source_info
-
-if TYPE_CHECKING:
-    from sphinx.builders import Builder
 
 formats = ("png", "svg", "jpeg", "base64", "txt", "utxt")
 
@@ -269,15 +266,11 @@ class Kroki(SphinxDirective):
 
 
 def render_kroki(
-    builder: Builder,
-    node: KrokiNode,
-    output_format: str,
-    prefix: str = "kroki",
+    node: KrokiNode, output_format: str, kroki_url: str, directory: Path
 ) -> Path:
-    """Render a Kroki diagram and cache it under the Sphinx output directory."""
-    kroki_url: str = builder.config.kroki_url
+    """Render a Kroki diagram into a directory, unless it is already there."""
     payload = _render_payload(node, output_format)
-    outfn = _render_output_path(builder, kroki_url, payload, output_format, prefix)
+    outfn = directory / _render_filename(kroki_url, payload, output_format)
 
     if outfn.is_file():
         return outfn
@@ -320,17 +313,12 @@ def _render_payload(
     }
 
 
-def _render_output_path(
-    builder: Builder,
-    kroki_url: str,
-    payload: dict[str, str | dict[str, object]],
-    output_format: str,
-    prefix: str,
-) -> Path:
+def _render_filename(
+    kroki_url: str, payload: dict[str, str | dict[str, object]], output_format: str
+) -> str:
     hashkey = (kroki_url + json.dumps(payload, sort_keys=True)).encode()
     digest = sha1(hashkey, usedforsecurity=False).hexdigest()
-    fname = f"{prefix}-{digest}.{output_format}"
-    return Path(builder.outdir).joinpath(builder.imagedir, fname)
+    return f"kroki-{digest}.{output_format}"
 
 
 def _write_rendered_diagram(outfn: Path, response: requests.Response) -> None:
