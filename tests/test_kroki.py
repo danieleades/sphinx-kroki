@@ -1,7 +1,12 @@
 """Test the kroki extension."""
 
+import os
+import pickle
 import re
+import subprocess
+import sys
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
 
@@ -13,6 +18,7 @@ from sphinx.cmd.build import build_main
 from sphinx.testing.util import SphinxTestApp
 
 from sphinx_kroki import kroki as kroki_module
+from sphinx_kroki.kroki import Diagram, KrokiNode, OutputFormat
 
 
 def get_content(app: Sphinx) -> str:
@@ -122,6 +128,33 @@ def test_kroki_invalid_directives_warn_and_suppress_output(app: SphinxTestApp) -
     assert "<img" not in content
 
 
+@pytest.mark.sphinx(
+    "html", testroot="kroki", confoverrides={"kroki_output_format": "bmp"}
+)
+def test_invalid_default_output_format_warns(app: SphinxTestApp) -> None:
+    content = get_content(app)
+    warnings = app.warning.getvalue()
+
+    assert "The config value `kroki_output_format` has to be a one of" in warnings
+    assert "index.rst:4: " in warnings
+    assert "Invalid kroki_output_format: 'bmp'" in warnings
+    # Diagrams with an explicit format do not depend on the default.
+    assert re.search(r'<img .+?class="kroki kroki-mermaid graph"', content, re.DOTALL)
+    assert "kroki-d2" not in content
+
+
+@pytest.mark.sphinx(
+    "latex", testroot="kroki", confoverrides={"kroki_output_format": "pdf"}
+)
+def test_pdf_default_output_format(app: SphinxTestApp) -> None:
+    app.builder.build_all()
+
+    assert app.warning.getvalue() == ""
+    tex = "".join(path.read_text() for path in app.outdir.glob("*.tex"))
+    assert re.search(r"\\sphinxincludegraphics.*?\{kroki-\w+\}\.pdf\}", tex)
+    assert list(app.outdir.glob("kroki-*.pdf"))
+
+
 def _connection_refused(*_args: object, **_kwargs: object) -> requests.Response:
     message = "Connection refused"
     raise requests.exceptions.ConnectionError(message)
@@ -183,9 +216,7 @@ def test_render_kroki_cleans_up_partial_files(
             raise requests.exceptions.ConnectionError(message)
 
     image_dir = tmp_path / "kroki"
-    node = kroki_module.KrokiNode()
-    node["source"] = "Alice -> Bob"
-    node["type"] = "plantuml"
+    diagram = Diagram("plantuml", "Alice -> Bob", OutputFormat.SVG)
 
     def fake_post(
         _url: str, *, json: object, stream: bool, timeout: int
@@ -200,7 +231,66 @@ def test_render_kroki_cleans_up_partial_files(
     with pytest.raises(
         kroki_module.KrokiError, match="kroki did not produce a diagram"
     ):
-        kroki_module.render_kroki(node, "svg", "https://kroki.io", image_dir)
+        kroki_module.render_kroki(diagram, "https://kroki.io", image_dir)
 
     assert image_dir.exists()
     assert list(image_dir.iterdir()) == []
+
+
+def test_diagram_filename_depends_on_everything_affecting_the_output() -> None:
+    url = "https://kroki.io"
+    diagram = Diagram("plantuml", "a -> b", OutputFormat.SVG, {"theme": "dark"})
+    filenames = [
+        diagram.filename(url),
+        diagram.filename("http://localhost:8000"),
+        replace(diagram, type="d2").filename(url),
+        replace(diagram, source="b -> a").filename(url),
+        replace(diagram, format=OutputFormat.PNG).filename(url),
+        replace(diagram, options={"theme": "light"}).filename(url),
+        replace(diagram, options={}).filename(url),
+    ]
+
+    assert len(set(filenames)) == len(filenames)
+
+
+def test_diagram_filename_is_the_same_in_every_process() -> None:
+    script = (
+        "from sphinx_kroki.kroki import Diagram, OutputFormat\n"
+        "options = {'theme': 'dark', 'size': 2}\n"
+        "diagram = Diagram('d2', 'a -> b', OutputFormat.SVG, options)\n"
+        "print(diagram.filename('https://kroki.io'))"
+    )
+    filenames = {
+        subprocess.check_output(  # noqa: S603
+            [sys.executable, "-c", script],
+            env={**os.environ, "PYTHONHASHSEED": seed},
+            text=True,
+        )
+        for seed in ("1", "2")
+    }
+
+    assert len(filenames) == 1
+
+
+@pytest.mark.parametrize(
+    "duplicate",
+    [
+        KrokiNode.copy,
+        KrokiNode.deepcopy,
+        lambda node: pickle.loads(pickle.dumps(node)),  # noqa: S301
+    ],
+    ids=["copy", "deepcopy", "pickle"],
+)
+def test_kroki_node_can_be_duplicated(
+    duplicate: Callable[[KrokiNode], KrokiNode],
+) -> None:
+    node = KrokiNode(
+        diagram=Diagram("d2", "a -> b", OutputFormat.PNG, {"theme": "dark"}),
+        classes=["kroki"],
+    )
+
+    result = duplicate(node)
+
+    assert result is not node
+    assert result.diagram == node.diagram
+    assert result.attributes == node.attributes

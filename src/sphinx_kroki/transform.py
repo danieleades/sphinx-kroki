@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from os.path import relpath
 from pathlib import Path
-from typing import cast
 
 from docutils.nodes import figure, image
 from sphinx.locale import __
@@ -25,16 +24,14 @@ class KrokiToImageTransform(SphinxTransform):
         # Sphinx copies images from here into the output of any builder.
         directory = Path(self.env.doctreedir, "kroki")
         for node in list(self.document.findall(KrokiNode)):
-            output_format = cast("str", node["format"])
+            diagram = node.diagram
             try:
-                out = render_kroki(
-                    node, output_format, self.config.kroki_url, directory
-                )
+                out = render_kroki(diagram, self.config.kroki_url, directory)
             except KrokiError as exc:
                 logger.warning(
                     __("kroki %s diagram (%s): %s"),
-                    node["type"],
-                    output_format,
+                    diagram.type,
+                    diagram.format,
                     exc,
                     location=node,
                 )
@@ -43,8 +40,7 @@ class KrokiToImageTransform(SphinxTransform):
 
             img = image()
             img.source, img.line = node.source, node.line
-            img["kroki"] = node
-            img["alt"] = node["source"]
+            img["alt"] = diagram.source
             img["classes"] = list(node.get("classes", []))
             if "align" in node:
                 img["align"] = node["align"]
