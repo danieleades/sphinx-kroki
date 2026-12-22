@@ -6,6 +6,7 @@ import json
 from hashlib import sha1
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from textwrap import shorten
 from typing import TYPE_CHECKING, ClassVar, cast
 
 import requests
@@ -179,7 +180,7 @@ class Kroki(SphinxDirective):
         self.env.note_dependency(rel_filename)
         try:
             return Path(resolved_filename).read_text(encoding="utf-8")
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
             raise self.warning(
                 __("External kroki file %r not found or reading it failed")
                 % resolved_filename
@@ -212,7 +213,12 @@ class Kroki(SphinxDirective):
         if "options" not in self.options:
             return None
 
-        loaded = yaml.safe_load(cast("str", self.options["options"]))
+        try:
+            loaded = yaml.safe_load(cast("str", self.options["options"]))
+        except yaml.YAMLError as exc:
+            raise self.warning(
+                __("Kroki directive options are not valid YAML: %s") % exc
+            ) from exc
         if loaded is None:
             return {}
         if not isinstance(loaded, dict):
@@ -228,6 +234,7 @@ class Kroki(SphinxDirective):
         classes: list[str],
     ) -> KrokiNode:
         node = KrokiNode()
+        set_source_info(self, node)
         node["type"] = diagram_type
         node["format"] = output_format
         node["source"] = source
@@ -279,14 +286,26 @@ def render_kroki(
         outfn.parent.mkdir(parents=True, exist_ok=True)
 
         response = requests.post(kroki_url, json=payload, stream=True, timeout=30)
-        response.raise_for_status()
+        _raise_for_status(response)
         _write_rendered_diagram(outfn, response)
     except requests.exceptions.RequestException as e:
-        raise KrokiError(__("kroki did not produce a diagram")) from e
+        raise KrokiError(__("kroki did not produce a diagram: %s") % e) from e
     except OSError as e:
         raise KrokiError(__("Unable to write diagram to file %r") % outfn) from e
     else:
         return outfn
+
+
+def _raise_for_status(response: requests.Response) -> None:
+    """Raise a KrokiError carrying Kroki's own explanation of an HTTP error."""
+    try:
+        response.raise_for_status()
+    except requests.exceptions.HTTPError as e:
+        body = response.content.decode(errors="replace")
+        raise KrokiError(
+            __("kroki did not produce a diagram: HTTP %d: %s")
+            % (response.status_code, shorten(body, 1000) or response.reason)
+        ) from e
 
 
 def _render_payload(
