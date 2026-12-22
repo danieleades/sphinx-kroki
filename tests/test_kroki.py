@@ -1,5 +1,6 @@
 """Test the kroki extension."""
 
+import pickle
 import re
 from collections.abc import Callable, Iterator
 from io import BytesIO
@@ -15,6 +16,7 @@ from sphinx.cmd.build import build_main
 from sphinx.testing.util import SphinxTestApp
 
 from sphinx_kroki import kroki as kroki_module
+from sphinx_kroki.kroki import Diagram, KrokiNode, OutputFormat
 
 
 def get_content(app: Sphinx) -> str:
@@ -106,6 +108,21 @@ def test_kroki_invalid_directives_warn_and_suppress_output(app: SphinxTestApp) -
     assert "<img" not in content
 
 
+@pytest.mark.sphinx(
+    "html", testroot="kroki", confoverrides={"kroki_output_format": "bmp"}
+)
+def test_invalid_default_output_format_warns(app: SphinxTestApp) -> None:
+    content = get_content(app)
+    warnings = app.warning.getvalue()
+
+    assert "The config value `kroki_output_format` has to be a one of" in warnings
+    assert "index.rst:4: " in warnings
+    assert "Invalid kroki_output_format: 'bmp'" in warnings
+    # Diagrams with an explicit format do not depend on the default.
+    assert re.search(r'<img .+?class="kroki kroki-mermaid graph"', content, re.DOTALL)
+    assert "kroki-d2" not in content
+
+
 def _connection_refused(*_args: object, **_kwargs: object) -> requests.Response:
     message = "Connection refused"
     raise requests.exceptions.ConnectionError(message)
@@ -174,9 +191,7 @@ def test_render_kroki_cleans_up_partial_files(
             imagedir="_images",
         ),
     )
-    node = kroki_module.KrokiNode()
-    node["source"] = "Alice -> Bob"
-    node["type"] = "plantuml"
+    diagram = Diagram("plantuml", "Alice -> Bob", OutputFormat.SVG)
 
     def fake_post(
         _url: str, *, json: object, stream: bool, timeout: int
@@ -191,8 +206,46 @@ def test_render_kroki_cleans_up_partial_files(
     with pytest.raises(
         kroki_module.KrokiError, match="kroki did not produce a diagram"
     ):
-        kroki_module.render_kroki(builder, node, "svg")
+        kroki_module.render_kroki(builder, diagram)
 
     image_dir = builder.outdir / builder.imagedir
     assert image_dir.exists()
     assert list(image_dir.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("options", "digest"),
+    [
+        ({}, "2c2a37738e16c9c14c87bac8e17eb150f8fdd182"),
+        ({"theme": "dark", "size": 2}, "af0ff517cd77eadf693f81fed380ad0b9d70e433"),
+    ],
+)
+def test_diagram_filename_is_stable(options: dict[str, object], digest: str) -> None:
+    """Changing these digests would invalidate users' cached diagrams."""
+    diagram = Diagram("plantuml", "Alice -> Bob: é", OutputFormat.SVG, options)
+
+    assert diagram.filename("https://kroki.io") == f"kroki-{digest}.svg"
+
+
+@pytest.mark.parametrize(
+    "duplicate",
+    [
+        KrokiNode.copy,
+        KrokiNode.deepcopy,
+        lambda node: pickle.loads(pickle.dumps(node)),  # noqa: S301
+    ],
+    ids=["copy", "deepcopy", "pickle"],
+)
+def test_kroki_node_can_be_duplicated(
+    duplicate: Callable[[KrokiNode], KrokiNode],
+) -> None:
+    node = KrokiNode(
+        diagram=Diagram("d2", "a -> b", OutputFormat.PNG, {"theme": "dark"}),
+        classes=["kroki"],
+    )
+
+    result = duplicate(node)
+
+    assert result is not node
+    assert result.diagram == node.diagram
+    assert result.attributes == node.attributes

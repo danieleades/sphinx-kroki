@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from os.path import relpath
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar, cast
+from typing import TYPE_CHECKING, ClassVar
 
 from docutils.nodes import figure, image
 from sphinx.locale import __
@@ -36,14 +36,14 @@ class KrokiToImageTransform(SphinxTransform):
         """Replace each Kroki node in the document with an image node."""
         source = str(Path(self.document["source"]).parent)
         for node in list(self.document.findall(KrokiNode)):
-            output_format = cast("str", node["format"])
+            diagram = node.diagram
             try:
-                out = render_kroki(self._builder, node, output_format)
+                out = render_kroki(self._builder, diagram)
             except KrokiError as exc:
                 logger.warning(
                     __("kroki %s diagram (%s): %s"),
-                    node["type"],
-                    output_format,
+                    diagram.type,
+                    diagram.format,
                     exc,
                     location=node,
                 )
@@ -51,8 +51,7 @@ class KrokiToImageTransform(SphinxTransform):
                 continue
 
             img = image()
-            img["kroki"] = node
-            img["alt"] = node["source"]
+            img["alt"] = diagram.source
             img["classes"] = list(node.get("classes", []))
             if "align" in node:
                 img["align"] = node["align"]
