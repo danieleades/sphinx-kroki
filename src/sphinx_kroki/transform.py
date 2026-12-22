@@ -45,6 +45,7 @@ class KrokiToImageTransform(SphinxTransform):
                 continue
 
             img = image()
+            img.source, img.line = node.source, node.line
             img["kroki"] = node
             img["alt"] = node["source"]
             img["classes"] = list(node.get("classes", []))

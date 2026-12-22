@@ -60,6 +60,16 @@ def test_kroki_html(app: SphinxTestApp) -> None:
     assert re.search(html, content, re.DOTALL)
 
 
+# Sphinx does not let gettext share a doctree directory with other builders
+@pytest.mark.sphinx("gettext", testroot="kroki", srcdir="kroki-gettext")
+def test_rendered_diagrams_keep_their_source_location(app: SphinxTestApp) -> None:
+    app.builder.build_all()
+
+    catalog = (app.outdir / "index.pot").read_text()
+    # A captioned diagram, and one in a substitution
+    assert re.search(r'index\.rst:4\n.*index\.rst:10\nmsgid "bar -> baz"', catalog)
+
+
 @pytest.mark.sphinx(
     "html", testroot="kroki-warnings", confoverrides={"master_doc": "index"}
 )
