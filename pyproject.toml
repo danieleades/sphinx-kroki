@@ -22,7 +22,7 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "sphinx",
+    "sphinx>=7.4",
     "requests>=2.4.2",
     "pyyaml",
 ]
@@ -42,6 +42,12 @@ dev = [
     "types-requests",
     "types-PyYAML",
     "types-docutils",
+]
+
+[tool.pytest.ini_options]
+filterwarnings = [
+    # Any warning attributed to our own code, e.g. a deprecated Sphinx API
+    "error:::sphinx_kroki",
 ]
 
 [tool.mypy]

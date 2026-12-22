@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from os.path import relpath
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import cast
 
 from docutils.nodes import figure, image
 from sphinx.locale import __
@@ -13,26 +13,23 @@ from sphinx.transforms import SphinxTransform
 from .kroki import KrokiError, KrokiNode, render_kroki
 from .util import logger
 
-if TYPE_CHECKING:
-    from sphinx.builders import Builder
-
 
 class KrokiToImageTransform(SphinxTransform):
     """Render Kroki nodes into image nodes during the read phase."""
 
     default_priority = 10
 
-    @property
-    def _builder(self) -> Builder:
-        return self.app.builder
-
     def apply(self, **_kwargs: object) -> None:
         """Replace each Kroki node in the document with an image node."""
         source = str(Path(self.document["source"]).parent)
+        # Sphinx copies images from here into the output of any builder.
+        directory = Path(self.env.doctreedir, "kroki")
         for node in list(self.document.findall(KrokiNode)):
             output_format = cast("str", node["format"])
             try:
-                out = render_kroki(self._builder, node, output_format)
+                out = render_kroki(
+                    node, output_format, self.config.kroki_url, directory
+                )
             except KrokiError as exc:
                 logger.warning(
                     __("kroki %s diagram (%s): %s"),
