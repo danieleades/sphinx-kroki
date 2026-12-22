@@ -4,8 +4,9 @@ from importlib.metadata import version
 from typing import Any
 
 from sphinx.application import Sphinx
+from sphinx.config import ENUM
 
-from .kroki import Kroki
+from .kroki import Kroki, formats
 from .transform import KrokiToImageTransform
 
 __version__ = version("sphinx-kroki")
@@ -16,6 +17,6 @@ def setup(app: Sphinx) -> dict[str, Any]:
     app.add_directive("kroki", Kroki)
     app.add_transform(KrokiToImageTransform)
     app.add_config_value("kroki_url", "https://kroki.io", "env")
-    app.add_config_value("kroki_output_format", "svg", "env")
+    app.add_config_value("kroki_output_format", "svg", "env", ENUM(*formats))
 
     return {"version": __version__, "parallel_read_safe": True}

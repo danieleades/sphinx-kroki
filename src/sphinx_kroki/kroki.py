@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass, field
+from enum import StrEnum
 from hashlib import sha1
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from textwrap import shorten
-from typing import ClassVar, cast
+from typing import ClassVar
 
 import requests
 import yaml
@@ -21,7 +23,19 @@ from sphinx.util.docutils import SphinxDirective
 from sphinx.util.i18n import search_image_for_language
 from sphinx.util.nodes import set_source_info
 
-formats = ("png", "svg", "jpeg", "base64", "txt", "utxt")
+
+class OutputFormat(StrEnum):
+    """Image and text formats a diagram can be rendered to."""
+
+    PNG = "png"
+    SVG = "svg"
+    JPEG = "jpeg"
+    BASE64 = "base64"
+    TXT = "txt"
+    UTXT = "utxt"
+
+
+formats = tuple(output_format.value for output_format in OutputFormat)
 
 types = {
     "actdiag": "actdiag",
@@ -76,9 +90,9 @@ def type_spec(argument: str) -> str:
     return directives.choice(argument, tuple(types.keys()))
 
 
-def format_spec(argument: str) -> str:
+def format_spec(argument: str) -> OutputFormat:
     """Validate a Kroki output format option or argument."""
-    return directives.choice(argument, formats)
+    return OutputFormat(directives.choice(argument, formats))
 
 
 class KrokiError(SphinxError):
@@ -87,8 +101,49 @@ class KrokiError(SphinxError):
     category = "Kroki error"
 
 
+@dataclass(frozen=True)
+class Diagram:
+    """Everything Kroki needs to know to render a diagram."""
+
+    type: str
+    source: str
+    format: OutputFormat
+    options: dict[str, object] = field(default_factory=dict)
+
+    def payload(self) -> dict[str, object]:
+        """Return the JSON body of a Kroki render request."""
+        return {
+            "diagram_source": self.source,
+            "diagram_type": self.type,
+            "diagram_options": self.options,
+            "output_format": self.format,
+        }
+
+    def filename(self, kroki_url: str) -> str:
+        """Return a file name unique to this diagram and Kroki server."""
+        hashkey = (kroki_url + json.dumps(self.payload(), sort_keys=True)).encode()
+        digest = sha1(hashkey, usedforsecurity=False).hexdigest()
+        return f"kroki-{digest}.{self.format}"
+
+
 class KrokiNode(General, Inline, Element):
-    """Docutils node used to carry Kroki diagram metadata."""
+    """Docutils placeholder for a diagram that is yet to be rendered."""
+
+    def __init__(
+        self,
+        rawsource: str = "",
+        *children: Node,
+        diagram: Diagram,
+        **attributes: object,
+    ) -> None:
+        """Store the diagram as an attribute, so that docutils copies it."""
+        super().__init__(rawsource, *children, diagram=diagram, **attributes)
+
+    @property
+    def diagram(self) -> Diagram:
+        """The diagram to render."""
+        diagram: Diagram = self["diagram"]
+        return diagram
 
 
 class Kroki(SphinxDirective):
@@ -123,26 +178,26 @@ class Kroki(SphinxDirective):
                     "to specify filename argument/option or content"
                 )
             )
-        diagram_type = self._resolve_diagram_type(diagram_type, filename)
-        output_format = self._resolve_output_format(output_format)
-        diagram_options = self._load_diagram_options()
-
-        classes = ["kroki", f"kroki-{diagram_type}"]
-        node = self._create_node(
-            diagram_type, source, output_format, diagram_options, classes
+        diagram = Diagram(
+            type=self._resolve_diagram_type(diagram_type, filename),
+            source=source,
+            format=self._resolve_output_format(output_format),
+            options=self._load_diagram_options(),
         )
-        return self._wrap_node(node, classes)
 
-    def _parse_arguments(self) -> tuple[str | None, str | None, str | None]:
+        classes = ["kroki", f"kroki-{diagram.type}"]
+        return self._wrap_node(self._create_node(diagram, classes), classes)
+
+    def _parse_arguments(self) -> tuple[str | None, str | None, OutputFormat | None]:
         filename: str | None = None
         diagram_type: str | None = None
-        output_format: str | None = None
+        output_format: OutputFormat | None = None
 
         for argument in self.arguments:
             if argument in types:
                 diagram_type = types[argument]
             elif argument in formats:
-                output_format = argument
+                output_format = OutputFormat(argument)
             else:
                 filename = argument
 
@@ -159,9 +214,8 @@ class Kroki(SphinxDirective):
 
     def _resolve_filename(self, filename: str | None) -> str | None:
         self._check_option_argument_conflict("filename", filename)
-        if "filename" in self.options:
-            return cast("str", self.options["filename"])
-        return filename
+        option: str | None = self.options.get("filename")
+        return filename if option is None else option
 
     def _resolve_source(self, source: str, filename: str | None) -> str:
         if source.strip() and filename is not None:
@@ -188,7 +242,7 @@ class Kroki(SphinxDirective):
     ) -> str:
         self._check_option_argument_conflict("type", diagram_type)
         if "type" in self.options:
-            return types[cast("str", self.options["type"])]
+            return types[self.options["type"]]
         if diagram_type is not None:
             return diagram_type
         if filename is not None:
@@ -198,20 +252,26 @@ class Kroki(SphinxDirective):
                 return resolved
         raise self.warning(__("Kroki directive has to define diagram type."))
 
-    def _resolve_output_format(self, output_format: str | None) -> str:
+    def _resolve_output_format(
+        self, output_format: OutputFormat | None
+    ) -> OutputFormat:
         self._check_option_argument_conflict("format", output_format)
-        if "format" in self.options:
-            return cast("str", self.options["format"])
+        option: OutputFormat | None = self.options.get("format")
+        if option is not None:
+            return option
         if output_format is not None:
             return output_format
-        return cast("str", self.config.kroki_output_format)
+        try:
+            return OutputFormat(self.config.kroki_output_format)
+        except ValueError as exc:
+            raise self.warning(__("Invalid kroki_output_format: %s") % exc) from exc
 
-    def _load_diagram_options(self) -> dict[str, object] | None:
+    def _load_diagram_options(self) -> dict[str, object]:
         if "options" not in self.options:
-            return None
+            return {}
 
         try:
-            loaded = yaml.safe_load(cast("str", self.options["options"]))
+            loaded = yaml.safe_load(self.options["options"])
         except yaml.YAMLError as exc:
             raise self.warning(
                 __("Kroki directive options are not valid YAML: %s") % exc
@@ -220,25 +280,11 @@ class Kroki(SphinxDirective):
             return {}
         if not isinstance(loaded, dict):
             raise self.warning(__("Kroki directive options must be a YAML mapping"))
-        return cast("dict[str, object]", loaded)
+        return loaded
 
-    def _create_node(
-        self,
-        diagram_type: str,
-        source: str,
-        output_format: str,
-        diagram_options: dict[str, object] | None,
-        classes: list[str],
-    ) -> KrokiNode:
-        node = KrokiNode()
+    def _create_node(self, diagram: Diagram, classes: list[str]) -> KrokiNode:
+        node = KrokiNode(diagram=diagram)
         set_source_info(self, node)
-        node["type"] = diagram_type
-        node["format"] = output_format
-        node["source"] = source
-
-        if diagram_options is not None:
-            node["options"] = diagram_options
-
         node["classes"] = classes + self.options.get("class", [])
         if "align" in self.options:
             node["align"] = self.options["align"]
@@ -250,8 +296,7 @@ class Kroki(SphinxDirective):
             self.add_name(node)
             return [node]
 
-        caption = cast("str", self.options["caption"])
-        node["caption"] = caption
+        caption: str = self.options["caption"]
         figure = nodes.figure("", node)
         if "align" in node:
             figure["align"] = node.attributes.pop("align")
@@ -265,12 +310,9 @@ class Kroki(SphinxDirective):
         return [figure]
 
 
-def render_kroki(
-    node: KrokiNode, output_format: str, kroki_url: str, directory: Path
-) -> Path:
+def render_kroki(diagram: Diagram, kroki_url: str, directory: Path) -> Path:
     """Render a Kroki diagram into a directory, unless it is already there."""
-    payload = _render_payload(node, output_format)
-    outfn = directory / _render_filename(kroki_url, payload, output_format)
+    outfn = directory / diagram.filename(kroki_url)
 
     if outfn.is_file():
         return outfn
@@ -278,7 +320,9 @@ def render_kroki(
     try:
         outfn.parent.mkdir(parents=True, exist_ok=True)
 
-        response = requests.post(kroki_url, json=payload, stream=True, timeout=30)
+        response = requests.post(
+            kroki_url, json=diagram.payload(), stream=True, timeout=30
+        )
         _raise_for_status(response)
         _write_rendered_diagram(outfn, response)
     except requests.exceptions.RequestException as e:
@@ -299,26 +343,6 @@ def _raise_for_status(response: requests.Response) -> None:
             __("kroki did not produce a diagram: HTTP %d: %s")
             % (response.status_code, shorten(body, 1000) or response.reason)
         ) from e
-
-
-def _render_payload(
-    node: KrokiNode, output_format: str
-) -> dict[str, str | dict[str, object]]:
-    diagram_options = cast("dict[str, object]", node.get("options", {}))
-    return {
-        "diagram_source": cast("str", node["source"]),
-        "diagram_type": cast("str", node["type"]),
-        "diagram_options": diagram_options,
-        "output_format": output_format,
-    }
-
-
-def _render_filename(
-    kroki_url: str, payload: dict[str, str | dict[str, object]], output_format: str
-) -> str:
-    hashkey = (kroki_url + json.dumps(payload, sort_keys=True)).encode()
-    digest = sha1(hashkey, usedforsecurity=False).hexdigest()
-    return f"kroki-{digest}.{output_format}"
 
 
 def _write_rendered_diagram(outfn: Path, response: requests.Response) -> None:
