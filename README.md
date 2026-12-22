@@ -57,33 +57,42 @@ Load a diagram from a file and render it as PNG:
   and pdf is only suitable for LaTeX output;
 - `:name:` The reference name of the element, for use as a hyperlink target;
 - `:options:` The [diagram options](https://docs.kroki.io/kroki/setup/diagram-options/) in YAML format;
-- `:type:` The type of the diagram (actdiag, blockdiag, bpmn, bytefield,
-  c4plantuml, d2, ditaa, dot, er, erd, excalidraw, graphviz, mermaid, nomnoml,
-  nwdiag, packetdiag, pikchr, plantuml, rackdiag, structurizr, seqdiag,
-  svgbob, umlet, vega, vegalite, wavedrom).
-  Other types are rejected, even if they appear in
-  [Kroki's list of supported diagram types](https://kroki.io/#support).
+- `:type:` The type of the diagram, e.g. plantuml, mermaid or d2. Any type is passed on to the
+  Kroki server; see [the types Kroki supports](https://kroki.io/#support). Self-hosted servers
+  may support a different set.
 
-If no type is given, it is derived from the file extension. Any type name listed above
-works as an extension, as do the following:
+### Arguments
 
-Extension  | Type
+The most common options can be given as arguments, in this order:
+
+- `.. kroki:: <filename> <format>` to load the diagram from a file;
+- `.. kroki:: <type> <format>` if the diagram is given as content, or by `:filename:`.
+
+Both arguments are optional.
+
+### Diagram types
+
+If no type is given, it is the file extension, so `schema.dbml` has the type dbml.
+These extensions and type names are aliases:
+
+Alias      | Type
 ---------- | ----
-*.bob      | svgbob
-*.c4       | c4plantuml
-*.c4puml   | c4plantuml
-*.dot      | graphviz
-*.dsl      | structurizr
-*.er       | erd
-*.gv       | graphviz
-*.iuml     | plantuml
-*.pu       | plantuml
-*.puml     | plantuml
-*.uxf      | umlet
-*.vg       | vega
-*.vgl      | vegalite
-*.vl       | vegalite
-*.wsd      | plantuml
+bob        | svgbob
+c4         | c4plantuml
+c4puml     | c4plantuml
+dot        | graphviz
+drawio     | diagramsnet
+dsl        | structurizr
+er         | erd
+gv         | graphviz
+iuml       | plantuml
+pu         | plantuml
+puml       | plantuml
+uxf        | umlet
+vg         | vega
+vgl        | vegalite
+vl         | vegalite
+wsd        | plantuml
 
 Configuration
 -------------
