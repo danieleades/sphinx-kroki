@@ -1,7 +1,8 @@
 """Test the kroki extension."""
 
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -74,13 +75,61 @@ def test_kroki_invalid_directives_warn_and_suppress_output(app: SphinxTestApp) -
         "Kroki directive has to define diagram type.",
         "Ignoring kroki directive without content",
         "Kroki directive options must be a YAML mapping",
-        "not found or reading it failed",
+        "missing.puml' not found or reading it failed",
+        "Kroki directive options are not valid YAML",
+        "latin1.puml' not found or reading it failed",
     )
     for message in expected:
         assert message in warnings
     assert warnings.count("WARNING") == len(expected)
     assert "index.rst:4: " in warnings
     assert "<img" not in content
+
+
+def _connection_refused(*_args: object, **_kwargs: object) -> requests.Response:
+    message = "Connection refused"
+    raise requests.exceptions.ConnectionError(message)
+
+
+def _bad_request(*_args: object, **_kwargs: object) -> requests.Response:
+    response = requests.Response()
+    response.status_code = 400
+    response.raw = BytesIO(b"Error 400: syntax error in line 1\n" + b"padding " * 1000)
+    return response
+
+
+@pytest.mark.sphinx("html", testroot="kroki-failures")
+@pytest.mark.parametrize(
+    ("post", "reason"),
+    [
+        (_connection_refused, "Connection refused"),
+        (_bad_request, "HTTP 400: Error 400: syntax error in line 1 padding"),
+    ],
+)
+def test_kroki_render_failure_warns_and_removes_diagram(
+    app: SphinxTestApp,
+    monkeypatch: pytest.MonkeyPatch,
+    post: Callable[..., requests.Response],
+    reason: str,
+) -> None:
+    max_warning_length = 1500
+    monkeypatch.setattr(kroki_module.requests, "post", post)
+
+    content = get_content(app)
+    warnings = app.warning.getvalue().splitlines()
+
+    # Plain, captioned and inline diagrams, in document order.
+    for warning, line in zip(warnings, (6, 10, 16), strict=True):
+        assert f"index.rst:{line}: " in warning
+        assert reason in warning
+        assert "-> diagram" not in warning
+        assert len(warning) < max_warning_length
+
+    assert "<img" not in content
+    assert "<figure" not in content
+    assert "Text before  text after." in content
+    # The next incremental build must retry the failed diagrams.
+    assert app.env.reread_always == {"index"}
 
 
 def test_render_kroki_cleans_up_partial_files(

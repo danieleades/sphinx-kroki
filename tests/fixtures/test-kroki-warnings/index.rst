@@ -33,3 +33,11 @@ kroki warnings
    foo -> bar
 
 .. kroki:: missing.puml
+
+.. kroki::
+   :type: plantuml
+   :options: {unclosed: [
+
+   foo -> bar
+
+.. kroki:: latin1.puml

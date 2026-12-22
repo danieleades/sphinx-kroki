@@ -6,7 +6,7 @@ from os.path import relpath
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from docutils.nodes import SkipNode, image
+from docutils.nodes import figure, image
 from sphinx.locale import __
 from sphinx.transforms import SphinxTransform
 
@@ -29,34 +29,34 @@ class KrokiToImageTransform(SphinxTransform):
     def apply(self, **_kwargs: object) -> None:
         """Replace each Kroki node in the document with an image node."""
         source = str(Path(self.document["source"]).parent)
-        for node in self.document.findall(KrokiNode):
+        for node in list(self.document.findall(KrokiNode)):
+            output_format = cast("str", node["format"])
+            try:
+                out = render_kroki(self._builder, node, output_format)
+            except KrokiError as exc:
+                logger.warning(
+                    __("kroki %s diagram (%s): %s"),
+                    node["type"],
+                    output_format,
+                    exc,
+                    location=node,
+                )
+                self._remove(node)
+                continue
+
             img = image()
             img["kroki"] = node
             img["alt"] = node["source"]
             img["classes"] = list(node.get("classes", []))
             if "align" in node:
                 img["align"] = node["align"]
-
-            out = self._render(node)
             img["uri"] = relpath(out, source)
 
             node.replace_self(img)
 
-    def _render(self, node: KrokiNode, prefix: str = "kroki") -> Path:
-        output_format = cast("str", node["format"])
-        diagram_type = cast("str", node["type"])
-        diagram_source = cast("str", node["source"])
-
-        try:
-            out = render_kroki(self._builder, node, output_format, prefix)
-        except KrokiError as exc:
-            logger.warning(
-                __("kroki %s diagram (%s) with source %r: %s"),
-                diagram_type,
-                output_format,
-                diagram_source,
-                exc,
-            )
-            raise SkipNode from exc
-
-        return out
+    def _remove(self, node: KrokiNode) -> None:
+        """Drop a failed diagram, along with the figure captioning it, if any."""
+        failed = node.parent if isinstance(node.parent, figure) else node
+        failed.parent.remove(failed)
+        # Otherwise an incremental build would silently keep the diagram missing.
+        self.env.note_reread()
