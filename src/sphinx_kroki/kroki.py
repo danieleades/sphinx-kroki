@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from enum import StrEnum
 from hashlib import sha1
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from textwrap import shorten
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar, TypeVar
 
 import requests
 import yaml
@@ -22,6 +23,11 @@ from sphinx.locale import __
 from sphinx.util.docutils import SphinxDirective
 from sphinx.util.i18n import search_image_for_language
 from sphinx.util.nodes import set_source_info
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+T = TypeVar("T")
 
 
 class OutputFormat(StrEnum):
@@ -38,40 +44,13 @@ class OutputFormat(StrEnum):
 
 formats = tuple(output_format.value for output_format in OutputFormat)
 
-types = {
-    "actdiag": "actdiag",
-    "blockdiag": "blockdiag",
-    "bpmn": "bpmn",
-    "bytefield": "bytefield",
-    "c4plantuml": "c4plantuml",
-    "d2": "d2",
-    "dot": "graphviz",
-    "ditaa": "ditaa",
-    "er": "erd",
-    "erd": "erd",
-    "excalidraw": "excalidraw",
-    "graphviz": "graphviz",
-    "mermaid": "mermaid",
-    "nomnoml": "nomnoml",
-    "nwdiag": "nwdiag",
-    "packetdiag": "packetdiag",
-    "pikchr": "pikchr",
-    "plantuml": "plantuml",
-    "rackdiag": "rackdiag",
-    "structurizr": "structurizr",
-    "seqdiag": "seqdiag",
-    "svgbob": "svgbob",
-    "umlet": "umlet",
-    "vega": "vega",
-    "vegalite": "vegalite",
-    "wavedrom": "wavedrom",
-}
-
-extension_type_map = {
+# Names and file extensions that differ from Kroki's own diagram type names.
+type_aliases = {
     "bob": "svgbob",
     "c4": "c4plantuml",
     "c4puml": "c4plantuml",
     "dot": "graphviz",
+    "drawio": "diagramsnet",
     "dsl": "structurizr",
     "er": "erd",
     "gv": "graphviz",
@@ -86,9 +65,19 @@ extension_type_map = {
 }
 
 
+def resolve_type(name: str) -> str:
+    """Return Kroki's name for a diagram type, alias or file extension."""
+    name = name.lower()
+    return type_aliases.get(name, name)
+
+
 def type_spec(argument: str) -> str:
-    """Validate a Kroki diagram type option or argument."""
-    return directives.choice(argument, tuple(types.keys()))
+    """Convert a diagram type. Only the Kroki server knows which types exist."""
+    name = directives.unchanged_required(argument).strip()
+    if not re.fullmatch(r"[\w-]+", name, re.ASCII):
+        message = f"{name!r} is not a diagram type name"
+        raise ValueError(message)
+    return resolve_type(name)
 
 
 def format_spec(argument: str) -> OutputFormat:
@@ -148,11 +137,15 @@ class KrokiNode(General, Inline, Element):
 
 
 class Kroki(SphinxDirective):
-    """Directive to insert arbitrary kroki markup."""
+    """Directive to insert arbitrary kroki markup.
+
+    The arguments are a filename and a format or, if the diagram is given as
+    content or by the filename option, a type and a format.
+    """
 
     has_content = True
     required_arguments = 0
-    optional_arguments = 3
+    optional_arguments = 2
     final_argument_whitespace = False
     option_spec: ClassVar = {
         "align": align_spec,
@@ -167,11 +160,16 @@ class Kroki(SphinxDirective):
 
     def run(self) -> list[Node]:
         """Parse directive input into a placeholder Kroki node."""
-        source = "\n".join(self.content)
-        filename, diagram_type, output_format = self._parse_arguments()
+        content = "\n".join(self.content)
+        first, second, *_ = [*self.arguments, None, None]
+        if content or "filename" in self.options:
+            filename, type_argument = self.options.get("filename"), first
+        else:
+            filename, type_argument = first, None
 
-        filename = self._resolve_filename(filename)
-        source = self._resolve_source(source, filename)
+        diagram_type = self._resolve_option("type", type_argument, type_spec)
+        output_format = self._resolve_option("format", second, format_spec)
+        source = self._resolve_source(content, filename)
         if not source.strip():
             raise self.warning(
                 __(
@@ -182,46 +180,35 @@ class Kroki(SphinxDirective):
         diagram = Diagram(
             type=self._resolve_diagram_type(diagram_type, filename),
             source=source,
-            format=self._resolve_output_format(output_format),
+            format=output_format or self._default_output_format(),
             options=self._load_diagram_options(),
         )
 
         classes = ["kroki", f"kroki-{diagram.type}"]
         return self._wrap_node(self._create_node(diagram, classes), classes)
 
-    def _parse_arguments(self) -> tuple[str | None, str | None, OutputFormat | None]:
-        filename: str | None = None
-        diagram_type: str | None = None
-        output_format: OutputFormat | None = None
-
-        for argument in self.arguments:
-            if argument in types:
-                diagram_type = types[argument]
-            elif argument in formats:
-                output_format = OutputFormat(argument)
-            else:
-                filename = argument
-
-        return filename, diagram_type, output_format
-
-    def _check_option_argument_conflict(
-        self, name: str, argument: object | None
-    ) -> None:
-        if name in self.options and argument is not None:
+    def _resolve_option(
+        self, name: str, argument: str | None, convert: Callable[[str], T]
+    ) -> T | None:
+        """Return the value of an option that can also be given as an argument."""
+        if argument is None:
+            return self.options.get(name)
+        if name in self.options:
             raise self.warning(
                 __("Kroki directive cannot have both %s option and a %s argument")
                 % (name, name)
             )
-
-    def _resolve_filename(self, filename: str | None) -> str | None:
-        self._check_option_argument_conflict("filename", filename)
-        option: str | None = self.options.get("filename")
-        return filename if option is None else option
+        try:
+            return convert(argument)
+        except ValueError as exc:
+            raise self.warning(
+                __("Invalid %s argument in kroki directive: %s") % (name, exc)
+            ) from exc
 
     def _resolve_source(self, source: str, filename: str | None) -> str:
         if source.strip() and filename is not None:
             raise self.warning(
-                __("Kroki directive cannot have both content and a filename argument")
+                __("Kroki directive cannot have both content and a filename")
             )
 
         if filename is None:
@@ -241,27 +228,15 @@ class Kroki(SphinxDirective):
     def _resolve_diagram_type(
         self, diagram_type: str | None, filename: str | None
     ) -> str:
-        self._check_option_argument_conflict("type", diagram_type)
-        if "type" in self.options:
-            return types[self.options["type"]]
         if diagram_type is not None:
             return diagram_type
         if filename is not None:
             suffix = Path(filename).suffix.lstrip(".")
-            resolved = extension_type_map.get(suffix, types.get(suffix))
-            if resolved is not None:
-                return resolved
+            if suffix:
+                return resolve_type(suffix)
         raise self.warning(__("Kroki directive has to define diagram type."))
 
-    def _resolve_output_format(
-        self, output_format: OutputFormat | None
-    ) -> OutputFormat:
-        self._check_option_argument_conflict("format", output_format)
-        option: OutputFormat | None = self.options.get("format")
-        if option is not None:
-            return option
-        if output_format is not None:
-            return output_format
+    def _default_output_format(self) -> OutputFormat:
         try:
             return OutputFormat(self.config.kroki_output_format)
         except ValueError as exc:

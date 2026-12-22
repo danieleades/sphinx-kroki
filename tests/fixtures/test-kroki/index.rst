@@ -13,20 +13,20 @@ kroki
 
 Hello |diagram| kroki world
 
-.. kroki:: svg
-   :type: mermaid
+.. kroki:: mermaid
+   :format: svg
    :class: graph
 
    graph TD
      A[ Anyone ]
 
-.. kroki:: graphviz graph.dot png
+.. kroki:: graph.dot png
    :options:
      layout: neato
      graph-attribute-label: My favorite graph
      node-attribute-shape: rect
 
-.. kroki:: png diagram.puml
+.. kroki:: diagram.puml png
    :align: center
    :caption: on *center*
 

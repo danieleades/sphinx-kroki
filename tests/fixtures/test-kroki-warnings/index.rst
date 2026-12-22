@@ -1,16 +1,17 @@
 kroki warnings
 ==============
 
-.. kroki:: diagram.puml
+.. kroki::
    :filename: diagram.puml
+
+   foo -> bar
 
 .. kroki:: plantuml
    :type: plantuml
 
    foo -> bar
 
-.. kroki:: svg
-   :type: plantuml
+.. kroki:: plantuml svg
    :format: svg
 
    foo -> bar
@@ -41,3 +42,12 @@ kroki warnings
    foo -> bar
 
 .. kroki:: latin1.puml
+
+.. kroki:: plantuml diagram.puml png
+
+.. kroki::
+   :type: not/a/type
+
+   foo -> bar
+
+.. kroki:: png diagram.puml

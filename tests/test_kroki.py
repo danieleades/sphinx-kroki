@@ -102,6 +102,23 @@ def test_parallel_read(tmp_path: Path) -> None:
         assert "<img" in (out_dir / f"{name}.html").read_text()
 
 
+@pytest.mark.sphinx("html", testroot="kroki-types")
+def test_diagram_types_are_passed_to_the_server(app: SphinxTestApp) -> None:
+    content = get_content(app)
+
+    assert app.warning.getvalue() == ""
+    assert re.findall(r'<img [^>]*class="kroki kroki-([^"]+)"', content) == [
+        "brand-new",
+        "brand_new2",
+        "plantuml",
+        "erd",
+        "dbml",
+        "diagramsnet",
+        "d2",
+        "mermaid",
+    ]
+
+
 @pytest.mark.sphinx(
     "html", testroot="kroki-warnings", confoverrides={"master_doc": "index"}
 )
@@ -110,20 +127,23 @@ def test_kroki_invalid_directives_warn_and_suppress_output(app: SphinxTestApp) -
     warnings = app.warning.getvalue()
 
     expected = (
-        "Kroki directive cannot have both filename option and a filename argument",
+        "Kroki directive cannot have both content and a filename",
         "Kroki directive cannot have both type option and a type argument",
         "Kroki directive cannot have both format option and a format argument",
-        "Kroki directive cannot have both content and a filename argument",
+        "Invalid type argument in kroki directive: 'diagram.puml' is not a diagram",
         "Kroki directive has to define diagram type.",
         "Ignoring kroki directive without content",
         "Kroki directive options must be a YAML mapping",
         "missing.puml' not found or reading it failed",
         "Kroki directive options are not valid YAML",
         "latin1.puml' not found or reading it failed",
+        "maximum 2 argument(s) allowed, 3 supplied",
+        "'not/a/type' is not a diagram type name",
+        'Invalid format argument in kroki directive: "diagram.puml" unknown',
     )
     for message in expected:
         assert message in warnings
-    assert warnings.count("WARNING") == len(expected)
+    assert len(re.findall("WARNING|ERROR", warnings)) == len(expected)
     assert "index.rst:4: " in warnings
     assert "<img" not in content
 
