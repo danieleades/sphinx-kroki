@@ -13,8 +13,14 @@ __version__ = version("sphinx-kroki")
 
 def setup(app: Sphinx) -> dict[str, Any]:
     """Register the Kroki extension with Sphinx."""
+
+    class BoundKrokiToImageTransform(KrokiToImageTransform):
+        """The Kroki transform, bound to this application."""
+
+        sphinx_app = app
+
     app.add_directive("kroki", Kroki)
-    app.add_transform(KrokiToImageTransform)
+    app.add_transform(BoundKrokiToImageTransform)
     app.add_config_value("kroki_url", "https://kroki.io", "env")
     app.add_config_value("kroki_output_format", "svg", "env")
 

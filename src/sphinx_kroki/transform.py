@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from os.path import relpath
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, ClassVar, cast
 
 from docutils.nodes import figure, image
 from sphinx.locale import __
@@ -14,17 +14,23 @@ from .kroki import KrokiError, KrokiNode, render_kroki
 from .util import logger
 
 if TYPE_CHECKING:
+    from sphinx.application import Sphinx
     from sphinx.builders import Builder
 
 
 class KrokiToImageTransform(SphinxTransform):
-    """Render Kroki nodes into image nodes during the read phase."""
+    """Render Kroki nodes into image nodes during the read phase.
+
+    Subclasses must set `sphinx_app`. Sphinx deprecated `SphinxTransform.app`
+    without a replacement, so `setup` binds the application instead.
+    """
 
     default_priority = 10
+    sphinx_app: ClassVar[Sphinx]
 
     @property
     def _builder(self) -> Builder:
-        return self.app.builder
+        return self.sphinx_app.builder
 
     def apply(self, **_kwargs: object) -> None:
         """Replace each Kroki node in the document with an image node."""

@@ -11,6 +11,7 @@ import pytest
 import requests
 import sphinx
 from sphinx.application import Sphinx
+from sphinx.cmd.build import build_main
 from sphinx.testing.util import SphinxTestApp
 
 from sphinx_kroki import kroki as kroki_module
@@ -58,6 +59,25 @@ def test_kroki_html(app: SphinxTestApp) -> None:
     else:
         html = r'<img.*?class="kroki kroki-ditaa align-right".*?/>'
     assert re.search(html, content, re.DOTALL)
+
+
+def test_parallel_read(tmp_path: Path) -> None:
+    source_dir = tmp_path / "source"
+    source_dir.mkdir()
+    (source_dir / "conf.py").write_text('extensions = ["sphinx_kroki"]\n')
+    # Sphinx only reads in parallel when there are more than five documents
+    names = ["index", *(f"page{number}" for number in range(9))]
+    for name in names:
+        (source_dir / f"{name}.rst").write_text(
+            f":orphan:\n\n{name}\n=========\n\n.. kroki:: plantuml\n\n   a -> {name}\n"
+        )
+
+    out_dir = tmp_path / "build"
+    assert build_main(["-W", "-j", "2", str(source_dir), str(out_dir)]) == 0
+
+    assert len(list((out_dir / "_images").glob("kroki-*.svg"))) == len(names)
+    for name in names:
+        assert "<img" in (out_dir / f"{name}.html").read_text()
 
 
 @pytest.mark.sphinx(
