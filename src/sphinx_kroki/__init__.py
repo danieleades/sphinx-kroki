@@ -7,7 +7,6 @@ from sphinx.application import Sphinx
 from sphinx.config import ENUM
 
 from .kroki import Kroki, formats
-from .transform import KrokiToImageTransform
 
 __version__ = version("sphinx-kroki")
 
@@ -15,7 +14,6 @@ __version__ = version("sphinx-kroki")
 def setup(app: Sphinx) -> dict[str, Any]:
     """Register the Kroki extension with Sphinx."""
     app.add_directive("kroki", Kroki)
-    app.add_transform(KrokiToImageTransform)
     app.add_config_value("kroki_url", "https://kroki.io", "env")
     app.add_config_value("kroki_output_format", "svg", "env", ENUM(*formats))
 

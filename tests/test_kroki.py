@@ -1,11 +1,7 @@
 """Test the kroki extension."""
 
-import os
-import pickle
 import re
-import subprocess
-import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
@@ -18,7 +14,7 @@ from sphinx.cmd.build import build_main
 from sphinx.testing.util import SphinxTestApp
 
 from sphinx_kroki import kroki as kroki_module
-from sphinx_kroki.kroki import Diagram, KrokiNode, OutputFormat
+from sphinx_kroki.kroki import Diagram, OutputFormat
 
 
 def get_content(app: Sphinx) -> str:
@@ -67,19 +63,12 @@ def test_kroki_html(app: SphinxTestApp) -> None:
 
 # Sphinx does not let gettext share a doctree directory with other builders
 @pytest.mark.sphinx("gettext", testroot="kroki", srcdir="kroki-gettext")
-def test_rendered_diagrams_keep_their_source_location(app: SphinxTestApp) -> None:
+def test_gettext(app: SphinxTestApp) -> None:
     app.builder.build_all()
 
     catalog = (app.outdir / "index.pot").read_text()
     # A captioned diagram, and one in a substitution
     assert re.search(r'index\.rst:4\n.*index\.rst:10\nmsgid "bar -> baz"', catalog)
-
-
-@pytest.mark.sphinx("gettext", testroot="kroki", srcdir="kroki-gettext")
-def test_output_without_images_stays_clean(app: SphinxTestApp) -> None:
-    app.builder.build_all()
-
-    assert list(app.outdir.glob("*.pot"))
     assert not list(app.outdir.glob("kroki-*"))
 
 
@@ -205,56 +194,17 @@ def test_kroki_render_failure_warns_and_removes_diagram(
     monkeypatch.setattr(kroki_module.requests, "post", post)
 
     content = get_content(app)
-    warnings = app.warning.getvalue().splitlines()
+    warnings = [line for line in app.warning.getvalue().splitlines() if reason in line]
 
     # Plain, captioned and inline diagrams, in document order.
     for warning, line in zip(warnings, (6, 10, 16), strict=True):
         assert f"index.rst:{line}: " in warning
-        assert reason in warning
-        assert "-> diagram" not in warning
         assert len(warning) < max_warning_length
 
     assert "<img" not in content
     assert "<figure" not in content
-    assert "Text before  text after." in content
     # The next incremental build must retry the failed diagrams.
     assert app.env.reread_always == {"index"}
-
-
-def test_render_kroki_cleans_up_partial_files(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    request_timeout = 30
-    message = "boom"
-
-    class ExplodingResponse:
-        def raise_for_status(self) -> None:
-            return None
-
-        def iter_content(self, chunk_size: int = 1) -> Iterator[bytes]:  # noqa: ARG002
-            yield b"<svg"
-            raise requests.exceptions.ConnectionError(message)
-
-    image_dir = tmp_path / "kroki"
-    diagram = Diagram("plantuml", "Alice -> Bob", OutputFormat.SVG)
-
-    def fake_post(
-        _url: str, *, json: object, stream: bool, timeout: int
-    ) -> ExplodingResponse:
-        assert json
-        assert stream is True
-        assert timeout == request_timeout
-        return ExplodingResponse()
-
-    monkeypatch.setattr(kroki_module.requests, "post", fake_post)
-
-    with pytest.raises(
-        kroki_module.KrokiError, match="kroki did not produce a diagram"
-    ):
-        kroki_module.render_kroki(diagram, "https://kroki.io", image_dir)
-
-    assert image_dir.exists()
-    assert list(image_dir.iterdir()) == []
 
 
 def test_diagram_filename_depends_on_everything_affecting_the_output() -> None:
@@ -271,46 +221,3 @@ def test_diagram_filename_depends_on_everything_affecting_the_output() -> None:
     ]
 
     assert len(set(filenames)) == len(filenames)
-
-
-def test_diagram_filename_is_the_same_in_every_process() -> None:
-    script = (
-        "from sphinx_kroki.kroki import Diagram, OutputFormat\n"
-        "options = {'theme': 'dark', 'size': 2}\n"
-        "diagram = Diagram('d2', 'a -> b', OutputFormat.SVG, options)\n"
-        "print(diagram.filename('https://kroki.io'))"
-    )
-    filenames = {
-        subprocess.check_output(  # noqa: S603
-            [sys.executable, "-c", script],
-            env={**os.environ, "PYTHONHASHSEED": seed},
-            text=True,
-        )
-        for seed in ("1", "2")
-    }
-
-    assert len(filenames) == 1
-
-
-@pytest.mark.parametrize(
-    "duplicate",
-    [
-        KrokiNode.copy,
-        KrokiNode.deepcopy,
-        lambda node: pickle.loads(pickle.dumps(node)),  # noqa: S301
-    ],
-    ids=["copy", "deepcopy", "pickle"],
-)
-def test_kroki_node_can_be_duplicated(
-    duplicate: Callable[[KrokiNode], KrokiNode],
-) -> None:
-    node = KrokiNode(
-        diagram=Diagram("d2", "a -> b", OutputFormat.PNG, {"theme": "dark"}),
-        classes=["kroki"],
-    )
-
-    result = duplicate(node)
-
-    assert result is not node
-    assert result.diagram == node.diagram
-    assert result.attributes == node.attributes

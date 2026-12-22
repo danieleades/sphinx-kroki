@@ -1,9 +1,11 @@
 import base64
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
+from io import BytesIO
 from pathlib import Path
 
 import docutils
 import pytest
+import requests
 import sphinx
 from _pytest.config import Config
 
@@ -18,18 +20,6 @@ _PNG_BYTES = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WHZ"
     "xQAAAABJRU5ErkJggg=="
 )
-
-
-class _MockKrokiResponse:
-    def __init__(self, content: bytes) -> None:
-        self._content = content
-
-    def raise_for_status(self) -> None:
-        return None
-
-    def iter_content(self, chunk_size: int = 1) -> Iterator[bytes]:
-        for index in range(0, len(self._content), chunk_size):
-            yield self._content[index : index + chunk_size]
 
 
 def _rendered_diagram(payload: Mapping[str, object]) -> bytes:
@@ -52,8 +42,11 @@ def rootdir() -> Path:
 def mock_kroki_requests(monkeypatch: pytest.MonkeyPatch) -> None:
     def fake_post(
         _url: str, *, json: Mapping[str, object], **_kwargs: object
-    ) -> _MockKrokiResponse:
-        return _MockKrokiResponse(_rendered_diagram(json))
+    ) -> requests.Response:
+        response = requests.Response()
+        response.status_code = 200
+        response.raw = BytesIO(_rendered_diagram(json))
+        return response
 
     monkeypatch.setattr(kroki_module.requests, "post", fake_post)
 
