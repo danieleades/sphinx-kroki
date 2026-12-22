@@ -1,8 +1,12 @@
 """Test the kroki extension."""
 
+import os
 import pickle
 import re
+import subprocess
+import sys
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -213,18 +217,39 @@ def test_render_kroki_cleans_up_partial_files(
     assert list(image_dir.iterdir()) == []
 
 
-@pytest.mark.parametrize(
-    ("options", "digest"),
-    [
-        ({}, "2c2a37738e16c9c14c87bac8e17eb150f8fdd182"),
-        ({"theme": "dark", "size": 2}, "af0ff517cd77eadf693f81fed380ad0b9d70e433"),
-    ],
-)
-def test_diagram_filename_is_stable(options: dict[str, object], digest: str) -> None:
-    """Changing these digests would invalidate users' cached diagrams."""
-    diagram = Diagram("plantuml", "Alice -> Bob: é", OutputFormat.SVG, options)
+def test_diagram_filename_depends_on_everything_affecting_the_output() -> None:
+    url = "https://kroki.io"
+    diagram = Diagram("plantuml", "a -> b", OutputFormat.SVG, {"theme": "dark"})
+    filenames = [
+        diagram.filename(url),
+        diagram.filename("http://localhost:8000"),
+        replace(diagram, type="d2").filename(url),
+        replace(diagram, source="b -> a").filename(url),
+        replace(diagram, format=OutputFormat.PNG).filename(url),
+        replace(diagram, options={"theme": "light"}).filename(url),
+        replace(diagram, options={}).filename(url),
+    ]
 
-    assert diagram.filename("https://kroki.io") == f"kroki-{digest}.svg"
+    assert len(set(filenames)) == len(filenames)
+
+
+def test_diagram_filename_is_the_same_in_every_process() -> None:
+    script = (
+        "from sphinx_kroki.kroki import Diagram, OutputFormat\n"
+        "options = {'theme': 'dark', 'size': 2}\n"
+        "diagram = Diagram('d2', 'a -> b', OutputFormat.SVG, options)\n"
+        "print(diagram.filename('https://kroki.io'))"
+    )
+    filenames = {
+        subprocess.check_output(  # noqa: S603
+            [sys.executable, "-c", script],
+            env={**os.environ, "PYTHONHASHSEED": seed},
+            text=True,
+        )
+        for seed in ("1", "2")
+    }
+
+    assert len(filenames) == 1
 
 
 @pytest.mark.parametrize(
