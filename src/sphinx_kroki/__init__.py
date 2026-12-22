@@ -1,4 +1,4 @@
-"""sphinxcontrib_kroki — embed diagrams via Kroki in Sphinx docs."""
+"""sphinx-kroki — embed diagrams via Kroki in Sphinx docs."""
 
 from importlib.metadata import version
 from typing import Any
