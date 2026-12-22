@@ -52,8 +52,9 @@ Load a diagram from a file and render it as PNG:
 - `:caption:` The caption of the diagram;
 - `:class:` The class names (a list of class names separated by spaces);
 - `:filename:` The path to the file with the diagram;
-- `:format:` The output format of the diagram: png, svg, jpeg, base64, txt or utxt
-  (defaults to `kroki_output_format`). Not every diagram type supports every format;
+- `:format:` The output format of the diagram: png, svg, jpeg, base64, txt, utxt or
+  pdf (defaults to `kroki_output_format`). Not every diagram type supports every format,
+  and pdf is only suitable for LaTeX output;
 - `:name:` The reference name of the element, for use as a hyperlink target;
 - `:options:` The [diagram options](https://docs.kroki.io/kroki/setup/diagram-options/) in YAML format;
 - `:type:` The type of the diagram (actdiag, blockdiag, bpmn, bytefield,

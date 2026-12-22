@@ -143,6 +143,18 @@ def test_invalid_default_output_format_warns(app: SphinxTestApp) -> None:
     assert "kroki-d2" not in content
 
 
+@pytest.mark.sphinx(
+    "latex", testroot="kroki", confoverrides={"kroki_output_format": "pdf"}
+)
+def test_pdf_default_output_format(app: SphinxTestApp) -> None:
+    app.builder.build_all()
+
+    assert app.warning.getvalue() == ""
+    tex = "".join(path.read_text() for path in app.outdir.glob("*.tex"))
+    assert re.search(r"\\sphinxincludegraphics.*?\{kroki-\w+\}\.pdf\}", tex)
+    assert list(app.outdir.glob("kroki-*.pdf"))
+
+
 def _connection_refused(*_args: object, **_kwargs: object) -> requests.Response:
     message = "Connection refused"
     raise requests.exceptions.ConnectionError(message)

@@ -25,7 +25,7 @@ from sphinx.util.nodes import set_source_info
 
 
 class OutputFormat(StrEnum):
-    """Image and text formats a diagram can be rendered to."""
+    """Formats a diagram can be rendered to."""
 
     PNG = "png"
     SVG = "svg"
@@ -33,6 +33,7 @@ class OutputFormat(StrEnum):
     BASE64 = "base64"
     TXT = "txt"
     UTXT = "utxt"
+    PDF = "pdf"
 
 
 formats = tuple(output_format.value for output_format in OutputFormat)
