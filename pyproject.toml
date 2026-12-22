@@ -16,8 +16,10 @@ authors = [
 classifiers = [
     "Framework :: Sphinx :: Extension",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
+    "Typing :: Typed",
 ]
 dependencies = [
     "sphinx",
@@ -26,7 +28,9 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/sphinx-contrib/kroki"
+Homepage = "https://github.com/danieleades/sphinx-kroki"
+Issues = "https://github.com/danieleades/sphinx-kroki/issues"
+Changelog = "https://github.com/danieleades/sphinx-kroki/blob/main/CHANGELOG.md"
 
 [dependency-groups]
 dev = [

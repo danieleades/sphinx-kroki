@@ -1,5 +1,4 @@
 .env
-.runner
 
 __pycache__/
 *.py[cod]
