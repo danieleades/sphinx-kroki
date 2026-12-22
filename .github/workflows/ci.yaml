@@ -18,18 +18,22 @@ jobs:
       matrix:
         os: ["ubuntu-latest"]
         python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
-        sphinx-version: ["7.0", "8.0", "9.0"]
+        sphinx-version: ["~=7.4", "~=8.0", "~=9.0"]
         include:
           - os: "windows-latest"
             python-version: "3.15"
-            sphinx-version: "9.0"
+            sphinx-version: "~=9.0"
+          # The oldest supported Sphinx: 7.4 added SphinxDirective.parse_inline
+          - os: "ubuntu-latest"
+            python-version: "3.15"
+            sphinx-version: "==7.4.0"
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
       - name: Run Tests
-        run: uv run --frozen --python ${{ matrix.python-version }} --with "sphinx~=${{ matrix.sphinx-version }}" pytest
+        run: uv run --frozen --python ${{ matrix.python-version }} --with "sphinx${{ matrix.sphinx-version }}" pytest
 
   format:
     name: Format
@@ -61,26 +65,22 @@ jobs:
           version: ${{ env.UV_VERSION }}
       - run: uv run --frozen mypy
 
-  # coverage:
-  #   runs-on: ubuntu-latest
-  #   steps:
-  #     - uses: actions/checkout@v6
-  #     - uses: astral-sh/setup-uv@v7
-  #       with:
-  #         version: ${{ env.UV_VERSION }}
-  #     - name: Collect coverage
-  #       run: uv run --frozen pytest --cov=sphinx_kroki --cov-report=xml
-  #     - name: Upload coverage to Codecov
-  #       uses: codecov/codecov-action@v5
-  #       with:
-  #         files: coverage.xml
-  #       env:
-  #         CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+  # Also the only job that tests the versions in uv.lock, so that a Renovate
+  # update to a new Sphinx major is tested before the matrix knows about it
+  coverage:
+    name: Coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv run --frozen --python 3.15 pytest --cov=sphinx_kroki --cov-report=term-missing
 
   ci-summary:
     name: CI Summary
     if: always()
-    needs: [tests, format, lint, type-check]
+    needs: [tests, format, lint, type-check, coverage]
     runs-on: ubuntu-latest
     steps:
       - name: Fail if any required job failed
@@ -90,6 +90,7 @@ jobs:
             "${{ needs.format.result }}"
             "${{ needs.lint.result }}"
             "${{ needs.type-check.result }}"
+            "${{ needs.coverage.result }}"
           )
           for r in "${results[@]}"; do
             if [[ "$r" != "success" ]]; then
