@@ -6,7 +6,8 @@ from typing import Any
 from sphinx.application import Sphinx
 from sphinx.config import ENUM
 
-from .kroki import Kroki, formats, init_config
+from .config import init_config
+from .kroki import Kroki, formats
 
 __version__ = version("sphinx-kroki")
 

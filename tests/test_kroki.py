@@ -147,6 +147,7 @@ def test_directives_and_aliases(app: SphinxTestApp) -> None:
         ("kroki_directives = {None}", "Invalid kroki_directives: None is not a string"),
         ("kroki_type_aliases = {'a'}", "kroki_type_aliases must be a dictionary"),
         ("kroki_type_aliases = {'a': 'b/c'}", "Invalid kroki_type_aliases: 'b/c'"),
+        ("kroki_type_aliases = {'A': 'b', 'a': 'c'}", "'a' is defined more than once"),
         ("kroki_type_aliases = {'b/c': 'a'}", "Invalid kroki_type_aliases: 'b/c'"),
     ],
 )

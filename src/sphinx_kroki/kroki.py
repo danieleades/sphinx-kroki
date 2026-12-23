@@ -16,10 +16,9 @@ import requests
 import yaml
 from docutils import nodes
 from docutils.parsers.rst import directives
-from sphinx.errors import ConfigError, SphinxError
+from sphinx.errors import SphinxError
 from sphinx.ext.graphviz import align_spec
 from sphinx.locale import __
-from sphinx.util import logging
 from sphinx.util.docutils import SphinxDirective
 from sphinx.util.i18n import search_image_for_language
 from sphinx.util.nodes import set_source_info
@@ -28,12 +27,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from docutils.nodes import Element, Node
-    from sphinx.application import Sphinx
-    from sphinx.config import Config
 
 T = TypeVar("T")
-
-logger = logging.getLogger(__name__)
 
 
 class OutputFormat(StrEnum):
@@ -123,7 +118,8 @@ class Kroki(SphinxDirective):
     The arguments are a filename and a format or, if the diagram is given as
     content or by the filename option, a type and a format.
 
-    Subclasses with a fixed type accept neither a type argument nor a type option.
+    Subclasses with a fixed type, which is Kroki's name for it and not an alias,
+    accept neither a type argument nor a type option.
     """
 
     fixed_type: ClassVar[str | None] = None
@@ -153,9 +149,7 @@ class Kroki(SphinxDirective):
         else:
             filename, type_argument, format_argument = first, None, second
 
-        diagram_type = self.fixed_type or self._resolve_option(
-            "type", type_argument, type_spec
-        )
+        diagram_type = self._resolve_option("type", type_argument, type_spec)
         output_format = self._resolve_option("format", format_argument, format_spec)
         source = self._resolve_source(content, filename)
         if not source.strip():
@@ -166,7 +160,7 @@ class Kroki(SphinxDirective):
                 )
             )
         diagram = Diagram(
-            type=self._resolve_diagram_type(diagram_type, filename),
+            type=self.fixed_type or self._resolve_diagram_type(diagram_type, filename),
             source=source,
             format=output_format or self._default_output_format(),
             options=self._load_diagram_options(),
@@ -243,7 +237,8 @@ class Kroki(SphinxDirective):
             name = Path(filename).suffix.lstrip(".").lower()
         if not name:
             raise self.warning(__("Kroki directive has to define diagram type."))
-        return {**type_aliases, **self.config.kroki_type_aliases}.get(name, name)
+        aliases: dict[str, str] = self.config.kroki_type_aliases
+        return aliases.get(name, name)
 
     def _default_output_format(self) -> OutputFormat:
         try:
@@ -284,54 +279,6 @@ class Kroki(SphinxDirective):
             node["align"] = self.options["align"]
         self.add_name(node)
         return node
-
-
-def init_config(app: Sphinx, config: Config) -> None:
-    """Check the configured aliases and register the configured directives."""
-    aliases, names = config.kroki_type_aliases, config.kroki_directives
-    if not isinstance(aliases, dict):
-        raise ConfigError(__("kroki_type_aliases must be a dictionary"))
-    if not isinstance(names, set | frozenset):
-        raise ConfigError(__("kroki_directives must be a set of diagram types"))
-
-    config.kroki_type_aliases = {
-        _config_type("kroki_type_aliases", alias): _config_type(
-            "kroki_type_aliases", diagram_type
-        )
-        for alias, diagram_type in aliases.items()
-    }
-    for alias, diagram_type in config.kroki_type_aliases.items():
-        if type_aliases.get(alias) == diagram_type:
-            logger.warning(
-                __("kroki_type_aliases: %r is already an alias for %r by default"),
-                alias,
-                diagram_type,
-                type="kroki",
-                subtype="redundant_alias",
-            )
-    for name in {_config_type("kroki_directives", name) for name in names}:
-        app.add_directive(name, _fixed_type_directive(name))
-
-
-def _config_type(setting: str, value: object) -> str:
-    if not isinstance(value, str):
-        raise ConfigError(__("Invalid %s: %r is not a string") % (setting, value))
-    try:
-        return type_spec(value)
-    except ValueError as exc:
-        raise ConfigError(__("Invalid %s: %s") % (setting, exc)) from exc
-
-
-def _fixed_type_directive(diagram_type: str) -> type[Kroki]:
-    class FixedTypeKroki(Kroki):
-        fixed_type = diagram_type
-        option_spec: ClassVar = {
-            name: convert
-            for name, convert in Kroki.option_spec.items()
-            if name != "type"
-        }
-
-    return FixedTypeKroki
 
 
 def render_kroki(diagram: Diagram, kroki_url: str, directory: Path) -> Path:
