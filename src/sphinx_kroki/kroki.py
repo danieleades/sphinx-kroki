@@ -58,6 +58,7 @@ type_aliases = {
     "iuml": "plantuml",
     "pu": "plantuml",
     "puml": "plantuml",
+    "uml": "plantuml",
     "uxf": "umlet",
     "vg": "vega",
     "vgl": "vegalite",
@@ -66,19 +67,13 @@ type_aliases = {
 }
 
 
-def resolve_type(name: str) -> str:
-    """Return Kroki's name for a diagram type, alias or file extension."""
-    name = name.lower()
-    return type_aliases.get(name, name)
-
-
 def type_spec(argument: str) -> str:
-    """Convert a diagram type. Only the Kroki server knows which types exist."""
+    """Check a type name or alias. Only the Kroki server knows which types exist."""
     name = directives.unchanged_required(argument).strip()
     if not re.fullmatch(r"[\w-]+", name, re.ASCII):
         message = f"{name!r} is not a diagram type name"
         raise ValueError(message)
-    return resolve_type(name)
+    return name.lower()
 
 
 def format_spec(argument: str) -> OutputFormat:
@@ -122,7 +117,12 @@ class Kroki(SphinxDirective):
 
     The arguments are a filename and a format or, if the diagram is given as
     content or by the filename option, a type and a format.
+
+    Subclasses with a fixed type, which is Kroki's name for it and not an alias,
+    accept neither a type argument nor a type option.
     """
+
+    fixed_type: ClassVar[str | None] = None
 
     has_content = True
     required_arguments = 0
@@ -144,12 +144,13 @@ class Kroki(SphinxDirective):
         content = "\n".join(self.content)
         first, second, *_ = [*self.arguments, None, None]
         if content or "filename" in self.options:
-            filename, type_argument = self.options.get("filename"), first
+            filename = self.options.get("filename")
+            type_argument, format_argument = self._split_arguments(first, second)
         else:
-            filename, type_argument = first, None
+            filename, type_argument, format_argument = first, None, second
 
         diagram_type = self._resolve_option("type", type_argument, type_spec)
-        output_format = self._resolve_option("format", second, format_spec)
+        output_format = self._resolve_option("format", format_argument, format_spec)
         source = self._resolve_source(content, filename)
         if not source.strip():
             raise self.warning(
@@ -159,7 +160,7 @@ class Kroki(SphinxDirective):
                 )
             )
         diagram = Diagram(
-            type=self._resolve_diagram_type(diagram_type, filename),
+            type=self.fixed_type or self._resolve_diagram_type(diagram_type, filename),
             source=source,
             format=output_format or self._default_output_format(),
             options=self._load_diagram_options(),
@@ -175,6 +176,19 @@ class Kroki(SphinxDirective):
             message = f"kroki {diagram.type} diagram ({diagram.format}): {exc}"
             raise self.warning(message) from exc
         return [self._create_node(diagram, path)]
+
+    def _split_arguments(
+        self, first: str | None, second: str | None
+    ) -> tuple[str | None, str | None]:
+        """Return the type and format arguments, if there is no filename argument."""
+        if self.fixed_type is None:
+            return first, second
+        if second is not None:
+            raise self.warning(
+                __("The %s directive only takes a format argument here, not %r")
+                % (self.name, " ".join(self.arguments))
+            )
+        return None, first
 
     def _resolve_option(
         self, name: str, argument: str | None, convert: Callable[[str], T]
@@ -217,13 +231,14 @@ class Kroki(SphinxDirective):
     def _resolve_diagram_type(
         self, diagram_type: str | None, filename: str | None
     ) -> str:
-        if diagram_type is not None:
-            return diagram_type
-        if filename is not None:
-            suffix = Path(filename).suffix.lstrip(".")
-            if suffix:
-                return resolve_type(suffix)
-        raise self.warning(__("Kroki directive has to define diagram type."))
+        """Return Kroki's name for the given type, or else for the file extension."""
+        name = diagram_type
+        if name is None and filename is not None:
+            name = Path(filename).suffix.lstrip(".").lower()
+        if not name:
+            raise self.warning(__("Kroki directive has to define diagram type."))
+        aliases: dict[str, str] = self.config.kroki_type_aliases
+        return aliases.get(name, name)
 
     def _default_output_format(self) -> OutputFormat:
         try:

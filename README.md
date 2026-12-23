@@ -88,11 +88,53 @@ gv         | graphviz
 iuml       | plantuml
 pu         | plantuml
 puml       | plantuml
+uml        | plantuml
 uxf        | umlet
 vg         | vega
 vgl        | vegalite
 vl         | vegalite
 wsd        | plantuml
+
+Add your own in `conf.py`. They take precedence over the ones above, and must map to the name
+that the Kroki server uses:
+
+```python
+kroki_type_aliases = {"mmd": "mermaid"}
+```
+
+Repeating a default alias gives a warning, which can be silenced by adding `kroki.redundant_alias`
+to `suppress_warnings`. Mapping a default alias to a different type does not.
+
+### Directives for a single type
+
+To write `.. uml::` instead of `.. kroki:: uml`, list the types or aliases that should have
+their own directive in `conf.py`:
+
+```python
+kroki_directives = {"uml", "d2"}
+```
+
+These directives take the same options as `kroki`, except for `:type:`:
+
+```rest
+.. uml::
+   :caption: Diagram
+
+   Alice -> Bob: Hello
+
+.. uml:: ./path/to/diagram.puml png
+```
+
+The arguments are `<filename> <format>`, or only `<format>` if the diagram is given as content
+or by `:filename:`.
+
+No such directives are defined by default. Sphinx warns if a name is already used by another
+extension, such as `uml` by sphinxcontrib-plantuml; the one in `kroki_directives` wins.
+For a directive with any other name, add that name to `kroki_type_aliases` as well.
+
+With [MyST](https://myst-parser.readthedocs.io/), use ```` ```{d2} ````. To also render plain
+` ```mermaid ` code blocks, which GitHub displays as diagrams, define a `mermaid` directive and set
+`myst_fence_as_directive = ["mermaid"]`.
 
 Configuration
 -------------
@@ -101,6 +143,10 @@ Set these in `conf.py`:
 
 - `kroki_url` The URL of the Kroki server (default https://kroki.io).
 - `kroki_output_format` The output format used when a diagram does not specify one (default svg).
+- `kroki_type_aliases` A dictionary of additional [aliases for diagram types](#diagram-types)
+  (default empty).
+- `kroki_directives` The set of types and aliases that get their own directive (default empty).
+  See [Directives for a single type](#directives-for-a-single-type).
 
 Alternatives
 ------------

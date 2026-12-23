@@ -11,6 +11,7 @@ import requests
 import sphinx
 from sphinx.application import Sphinx
 from sphinx.cmd.build import build_main
+from sphinx.errors import ConfigError
 from sphinx.testing.util import SphinxTestApp
 
 from sphinx_kroki.kroki import Diagram, OutputFormat
@@ -105,6 +106,79 @@ def test_diagram_types_are_passed_to_the_server(app: SphinxTestApp) -> None:
         "d2",
         "mermaid",
     ]
+
+
+@pytest.mark.sphinx("html", testroot="kroki-directives")
+def test_directives_and_aliases(app: SphinxTestApp) -> None:
+    content = get_content(app)
+    warnings = app.warning.getvalue()
+
+    images = re.findall(
+        r'<img [^>]*class="kroki kroki-([^"]+)"[^>]*src="[^"]+\.(\w+)"', content
+    )
+    assert images == [
+        ("plantuml", "svg"),
+        ("plantuml", "png"),
+        ("plantuml", "svg"),
+        ("plantuml", "png"),
+        ("plantuml", "png"),
+        ("graphviz", "svg"),
+        ("d2", "svg"),
+        ("mermaid", "svg"),
+        ("mermaid", "svg"),
+        ("custom-er", "svg"),
+    ]
+
+    expected = (
+        'index.rst:42: ERROR: Error in "uml" directive:\nunknown option: "type"',
+        "The uml directive only takes a format argument here, not 'plantuml png'",
+    )
+    for message in expected:
+        assert message in warnings
+    assert len(re.findall("WARNING|ERROR", warnings)) == len(expected)
+
+
+@pytest.mark.parametrize(
+    ("setting", "message"),
+    [
+        ("kroki_directives = 'uml'", "kroki_directives must be a set"),
+        ("kroki_directives = {'a/b'}", "Invalid kroki_directives: 'a/b' is not a"),
+        ("kroki_directives = {None}", "Invalid kroki_directives: None is not a string"),
+        ("kroki_type_aliases = {'a'}", "kroki_type_aliases must be a dictionary"),
+        ("kroki_type_aliases = {'a': 'b/c'}", "Invalid kroki_type_aliases: 'b/c'"),
+        ("kroki_type_aliases = {'A': 'b', 'a': 'c'}", "'a' is defined more than once"),
+        ("kroki_type_aliases = {'b/c': 'a'}", "Invalid kroki_type_aliases: 'b/c'"),
+    ],
+)
+def test_invalid_config(
+    make_app: Callable[..., SphinxTestApp],
+    tmp_path: Path,
+    setting: str,
+    message: str,
+) -> None:
+    (tmp_path / "conf.py").write_text(f'extensions = ["sphinx_kroki"]\n{setting}\n')
+    with pytest.raises(ConfigError, match=message):
+        make_app(srcdir=tmp_path)
+
+
+@pytest.mark.sphinx(
+    "html",
+    testroot="kroki",
+    confoverrides={"kroki_type_aliases": {"PUML": "plantuml", "er": "custom-er"}},
+)
+def test_redundant_alias_warns(app: SphinxTestApp) -> None:
+    warnings = app.warning.getvalue()
+
+    assert "'puml' is already an alias for 'plantuml' by default" in warnings
+    # Overriding a default alias is not redundant
+    assert warnings.count("WARNING") == 1
+
+
+@pytest.mark.sphinx(
+    "html", testroot="kroki", confoverrides={"kroki_directives": {"kroki"}}
+)
+def test_directive_name_conflict_warns(app: SphinxTestApp) -> None:
+    assert "directive 'kroki' is already registered" in app.warning.getvalue()
 
 
 @pytest.mark.sphinx(
