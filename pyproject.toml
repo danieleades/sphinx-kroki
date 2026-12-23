@@ -51,6 +51,7 @@ filterwarnings = [
 ]
 
 [tool.mypy]
+strict = true
 files = ["src", "tests"]
 exclude = ["tests/fixtures/"]
 

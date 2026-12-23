@@ -13,7 +13,6 @@ from sphinx.application import Sphinx
 from sphinx.cmd.build import build_main
 from sphinx.testing.util import SphinxTestApp
 
-from sphinx_kroki import kroki as kroki_module
 from sphinx_kroki.kroki import Diagram, OutputFormat
 
 
@@ -191,7 +190,7 @@ def test_kroki_render_failure_warns_and_removes_diagram(
     reason: str,
 ) -> None:
     max_warning_length = 1500
-    monkeypatch.setattr(kroki_module.requests, "post", post)
+    monkeypatch.setattr(requests, "post", post)
 
     content = get_content(app)
     warnings = [line for line in app.warning.getvalue().splitlines() if reason in line]
