@@ -9,8 +9,6 @@ import requests
 import sphinx
 from _pytest.config import Config
 
-from sphinx_kroki import kroki as kroki_module
-
 pytest_plugins = "sphinx.testing.fixtures"
 
 # Exclude 'fixtures' dirs for pytest test collector
@@ -48,7 +46,7 @@ def mock_kroki_requests(monkeypatch: pytest.MonkeyPatch) -> None:
         response.raw = BytesIO(_rendered_diagram(json))
         return response
 
-    monkeypatch.setattr(kroki_module.requests, "post", fake_post)
+    monkeypatch.setattr(requests, "post", fake_post)
 
 
 def pytest_report_header(config: Config) -> str:
