@@ -11,6 +11,7 @@ import requests
 import sphinx
 from sphinx.application import Sphinx
 from sphinx.cmd.build import build_main
+from sphinx.testing import restructuredtext
 from sphinx.testing.util import SphinxTestApp
 
 from sphinx_kroki import kroki as kroki_module
@@ -105,6 +106,28 @@ def test_diagram_types_are_passed_to_the_server(app: SphinxTestApp) -> None:
         "diagramsnet",
         "d2",
         "mermaid",
+    ]
+
+
+@pytest.mark.sphinx("html", testroot="kroki")
+def test_diagram_options_are_sent_as_written(
+    app: SphinxTestApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    diagrams: list[Diagram] = []
+
+    def fake_render(diagram: Diagram, _kroki_url: str, directory: Path) -> Path:
+        diagram.filename("")
+        diagrams.append(diagram)
+        return directory
+
+    monkeypatch.setattr(kroki_module, "render_kroki", fake_render)
+    options = "{date: 2020-01-01, 1: 1.10, flag: no}"
+    restructuredtext.parse(
+        app, f".. kroki:: plantuml\n   :options: {options}\n\n   a -> b"
+    )
+
+    assert [diagram.options for diagram in diagrams] == [
+        {"date": "2020-01-01", "1": "1.10", "flag": "no"}
     ]
 
 

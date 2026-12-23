@@ -233,7 +233,8 @@ class Kroki(SphinxDirective):
 
     def _load_diagram_options(self) -> dict[str, object]:
         try:
-            loaded = yaml.safe_load(self.options.get("options", ""))
+            # Keep values as written: Kroki takes text, not e.g. YAML dates
+            loaded = yaml.load(self.options.get("options", ""), yaml.BaseLoader)  # noqa: S506
         except yaml.YAMLError as exc:
             raise self.warning(
                 __("Kroki directive options are not valid YAML: %s") % exc
