@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/danieleades/sphinx-kroki/compare/v0.2.0...v0.3.0) (2026-12-23)
+
+
+### Features
+
+* add configurable directives and type aliases ([#125](https://github.com/danieleades/sphinx-kroki/issues/125)) ([7cb5870](https://github.com/danieleades/sphinx-kroki/commit/7cb5870f5096adff1b2bf30ddb551bc6bf647b6b))
+
 ## [0.2.0](https://github.com/danieleades/sphinx-kroki/compare/v0.1.0...v0.2.0) (2026-12-23)
 
 
